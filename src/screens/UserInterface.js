@@ -167,6 +167,7 @@ const UserInterface = ({ navigation }) => {
   const [showProfile, setShowProfile] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState(null);
+  const [profileFocused, setProfileFocused] = useState(false);
   const [showExplore, setShowExplore] = useState(false);
   const [trendingCampaigns, setTrendingCampaigns] = useState([]);
   const [selectedCampaign, setSelectedCampaign] = useState(null);
@@ -328,6 +329,7 @@ const UserInterface = ({ navigation }) => {
   );// Handle profile view
   const handleProfileOpen = async () => {
     setShowProfile(true);
+    setProfileFocused(true);
     setProfileLoading(true);
     setProfileError(null);
     
@@ -1058,7 +1060,7 @@ const UserInterface = ({ navigation }) => {
               )}
               
               <TouchableOpacity
-                style={styles.headerIconButton}
+                style={[styles.headerIconButton, profileFocused && styles.headerIconButtonFocused]}
                 onPress={handleProfileOpen}
               >
                 <LinearGradient
@@ -1292,7 +1294,7 @@ const UserInterface = ({ navigation }) => {
       {showProfile && (
         <View style={styles.profileModalOverlay}>
           <View style={styles.profileModal}>
-            <TouchableOpacity style={styles.closeProfileBtn} onPress={() => setShowProfile(false)}>
+            <TouchableOpacity style={styles.closeProfileBtn} onPress={() => { setShowProfile(false); setProfileFocused(false); }}>
               <Ionicons name="close" size={24} color="#9370DB" />
             </TouchableOpacity>
             
@@ -1485,6 +1487,15 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 4,
     elevation: 4,
+  },
+  headerIconButtonFocused: {
+    backgroundColor: 'rgba(20,184,166,0.12)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(20,184,166,0.9)',
+    shadowColor: '#14b8a6',
+    shadowOpacity: 0.45,
+    shadowRadius: 8,
+    elevation: 6,
   },
   headerIconGradient: {
     padding: 8,
