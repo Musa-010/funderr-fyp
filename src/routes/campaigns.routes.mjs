@@ -118,4 +118,15 @@ router.get('/user/:userId', authenticate, async (req, res) => {
   }
 });
 
+// Delete a campaign (admin only)
+router.delete('/:id', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const campaign = await Campaign.findByIdAndDelete(req.params.id);
+    if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    res.status(200).json({ message: 'Campaign deleted successfully', id: req.params.id });
+  } catch (error) {
+    res.status(500).json({ message: 'Error deleting campaign', error });
+  }
+});
+
 export default router;

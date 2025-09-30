@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../services/ApiService';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Animated, Alert } from 'react-native';
 import { Modal, TextInput } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
@@ -13,6 +13,8 @@ export default function AdminPortalScreen({ navigation }) {
   const [showPromoteModal, setShowPromoteModal] = useState(false);
   const [promoteUserId, setPromoteUserId] = useState(null);
   const [promoteUserName, setPromoteUserName] = useState('');
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteCampaignId, setDeleteCampaignId] = useState(null);
   const [campaigns, setCampaigns] = useState([]);
   const [allCampaigns, setAllCampaigns] = useState([]);
   const [users, setUsers] = useState([]);
@@ -39,9 +41,7 @@ export default function AdminPortalScreen({ navigation }) {
         useNativeDriver: true,
       }),
     ]).start();
-  }, []);
 
-  useEffect(() => {
     const checkRoleAndFetchData = async () => {
       const userRole = await AsyncStorage.getItem('userRole');
       setRole(userRole);
@@ -108,6 +108,49 @@ export default function AdminPortalScreen({ navigation }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDelete = async (id) => {
+    if (!id) return;
+    setLoading(true);
+      try {
+        console.log('[AdminPortal] Deleting campaign id=', id);
+        const res = await ApiService.deleteCampaign(id);
+        console.log('[AdminPortal] delete response=', res);
+        // Re-fetch lists from server to ensure consistency
+        try {
+          const pendingCampaigns = await ApiService.listCampaigns('pending');
+          const allCampaignsData = await ApiService.listCampaigns();
+          console.log('[AdminPortal] refreshed pending count=', pendingCampaigns.length, 'all count=', allCampaignsData.length);
+          // Ensure any lingering objects with different id field are removed
+          const normalizedPending = pendingCampaigns.filter(c => !(c._id === id || c.id === id));
+          const normalizedAll = allCampaignsData.filter(c => !(c._id === id || c.id === id));
+          setCampaigns(normalizedPending);
+          setAllCampaigns(normalizedAll);
+        } catch (refreshErr) {
+          // If re-fetch fails, at least remove locally (support both id formats)
+          setAllCampaigns(prev => prev.filter(c => !(c._id === id || c.id === id)));
+          setCampaigns(prev => prev.filter(c => !(c._id === id || c.id === id)));
+          console.error('Error refreshing lists after delete:', refreshErr);
+        }
+        Alert.alert('Deleted', 'Campaign deleted successfully');
+    } catch (error) {
+      console.error('Delete error:', error);
+      const status = error?.response?.status;
+      const data = error?.response?.data;
+      console.error('[AdminPortal] delete error response status=', status, 'data=', data);
+      const msg = (data && data.message) || (data && JSON.stringify(data)) || 'Could not delete campaign. Please try again.';
+      Alert.alert('Delete failed', `Status: ${status || 'unknown'}\n${msg}`);
+    } finally {
+      setLoading(false);
+      setShowDeleteModal(false);
+      setDeleteCampaignId(null);
+    }
+  };
+
+  const promptDelete = (id) => {
+    setDeleteCampaignId(id);
+    setShowDeleteModal(true);
   };
 
   const handleUserStatus = async (userId, currentStatus) => {
@@ -314,6 +357,34 @@ export default function AdminPortalScreen({ navigation }) {
                             <Text style={styles.actionBtnText}>Reject</Text>
                           </LinearGradient>
                         </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => promptDelete(c._id)}
+                          activeOpacity={0.8}
+                        >
+                          <LinearGradient
+                            colors={['#6b7280', '#4b5563']}
+                            style={styles.actionBtn}
+                          >
+                            <Ionicons name="trash" size={18} color="#fff" />
+                            <Text style={styles.actionBtnText}>Delete</Text>
+                          </LinearGradient>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                    {c.status !== 'pending' && (
+                      <View style={styles.cardActions}>
+                          <TouchableOpacity
+                            onPress={() => promptDelete(c._id)}
+                            activeOpacity={0.8}
+                          >
+                          <LinearGradient
+                            colors={['#6b7280', '#4b5563']}
+                            style={styles.actionBtn}
+                          >
+                            <Ionicons name="trash" size={18} color="#fff" />
+                            <Text style={styles.actionBtnText}>Delete</Text>
+                          </LinearGradient>
+                        </TouchableOpacity>
                       </View>
                     )}
                   </LinearGradient>
@@ -376,6 +447,18 @@ export default function AdminPortalScreen({ navigation }) {
                         >
                           <Ionicons name="close-circle" size={18} color="#fff" />
                           <Text style={styles.actionBtnText}>Reject</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => promptDelete(c._id)}
+                        activeOpacity={0.8}
+                      >
+                        <LinearGradient
+                          colors={['#6b7280', '#4b5563']}
+                          style={styles.actionBtn}
+                        >
+                          <Ionicons name="trash" size={18} color="#fff" />
+                          <Text style={styles.actionBtnText}>Delete</Text>
                         </LinearGradient>
                       </TouchableOpacity>
                     </View>
@@ -546,6 +629,50 @@ export default function AdminPortalScreen({ navigation }) {
                   style={styles.modalSubmitBtn}
                 >
                   <Text style={styles.modalSubmitText}>Promote</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </LinearGradient>
+        </View>
+      </Modal>
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        visible={showDeleteModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => { setShowDeleteModal(false); setDeleteCampaignId(null); }}
+      >
+        <View style={styles.modalOverlay}>
+          <LinearGradient
+            colors={['rgba(255,255,255,0.98)', 'rgba(255,255,255,0.95)']}
+            style={styles.modalContent}
+          >
+            <View style={styles.modalHeader}>
+              <Ionicons name="trash" size={32} color="#6b7280" />
+              <Text style={styles.modalTitle}>Confirm Delete</Text>
+            </View>
+            <Text style={styles.modalDescription}>
+              Are you sure you want to permanently delete this campaign? This action cannot be undone.
+            </Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity 
+                onPress={() => { setShowDeleteModal(false); setDeleteCampaignId(null); }}
+                activeOpacity={0.8}
+              >
+                <View style={styles.modalCancelBtn}>
+                  <Text style={styles.modalCancelText}>Cancel</Text>
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                onPress={() => handleDelete(deleteCampaignId)}
+                activeOpacity={0.8}
+              >
+                <LinearGradient
+                  colors={['#ef4444', '#dc2626']}
+                  style={styles.modalSubmitBtn}
+                >
+                  <Text style={styles.modalSubmitText}>Delete</Text>
                 </LinearGradient>
               </TouchableOpacity>
             </View>
