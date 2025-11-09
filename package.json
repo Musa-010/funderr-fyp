@@ -10,7 +10,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "web-no-sourcemaps": "cross-env GENERATE_SOURCEMAP=false expo start --web",
-    "build-web": "cross-env GENERATE_SOURCEMAP=false expo build:web",
+    "build-web": "npx expo export:web",
     "clean": "expo r -c",
     "server": "node src/server.mjs",
     "dev": "concurrently \"npm run server\" \"npm run web-no-sourcemaps\""
