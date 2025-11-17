@@ -3,24 +3,46 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const provider = new ethers.JsonRpcProvider(process.env.SEPOLIA_RPC_URL);
-const wallet = new ethers.Wallet(process.env.PRIVATE_KEY, provider);
+let provider;
+let wallet;
+let contract;
+let contractReady = false;
 
-const CONTRACT_ADDRESS = process.env.FUNDING_CONTRACT_ADDRESS;
-const CONTRACT_ABI = [
-  "function createCampaign(string memory _title, string memory _description, uint256 _targetAmount, uint256 _durationDays) public",
-  "function contribute(uint256 _campaignId) public payable",
-  "function getCampaign(uint256 _campaignId) public view returns (tuple(address creator, string title, string description, uint256 targetAmount, uint256 raisedAmount, uint256 deadline, bool completed))",
-  "function getCampaignCount() public view returns (uint256)",
-  "function withdrawFunds(uint256 _campaignId) public",
-  "event CampaignCreated(uint256 indexed campaignId, address indexed creator, uint256 targetAmount)",
-  "event ContributionMade(uint256 indexed campaignId, address indexed contributor, uint256 amount)"
-];
+try {
+  if (process.env.SEPOLIA_RPC_URL && process.env.PRIVATE_KEY && process.env.FUNDING_CONTRACT_ADDRESS) {
+    provider = new ethers.JsonRpcProvider(process.env.SEPOLIA_RPC_URL);
+    wallet = new ethers.Wallet(process.env.PRIVATE_KEY, provider);
+    
+    const CONTRACT_ABI = [
+      "function createCampaign(string memory _title, string memory _description, uint256 _targetAmount, uint256 _durationDays) public",
+      "function contribute(uint256 _campaignId) public payable",
+      "function getCampaign(uint256 _campaignId) public view returns (tuple(address creator, string title, string description, uint256 targetAmount, uint256 raisedAmount, uint256 deadline, bool completed))",
+      "function getCampaignCount() public view returns (uint256)",
+      "function withdrawFunds(uint256 _campaignId) public",
+      "event CampaignCreated(uint256 indexed campaignId, address indexed creator, uint256 targetAmount)",
+      "event ContributionMade(uint256 indexed campaignId, address indexed contributor, uint256 amount)"
+    ];
+    
+    contract = new ethers.Contract(process.env.FUNDING_CONTRACT_ADDRESS, CONTRACT_ABI, wallet);
+    contractReady = true;
+    console.log("✅ Blockchain service initialized successfully");
+  } else {
+    console.warn("⚠️  Blockchain service disabled: Missing SEPOLIA_RPC_URL, PRIVATE_KEY, or FUNDING_CONTRACT_ADDRESS in .env");
+    console.warn("   Blockchain endpoints will return an error until these are configured");
+  }
+} catch (error) {
+  console.error("❌ Failed to initialize blockchain service:", error.message);
+}
 
-const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, wallet);
+const checkBlockchainReady = () => {
+  if (!contractReady) {
+    throw new Error("Blockchain service not configured. Please add SEPOLIA_RPC_URL, PRIVATE_KEY, and FUNDING_CONTRACT_ADDRESS to .env file");
+  }
+};
 
 export const createCampaignOnChain = async (title, description, targetAmount, durationDays) => {
   try {
+    checkBlockchainReady();
     console.log("Creating campaign on blockchain...");
     console.log("Title:", title);
     console.log("Target Amount (ETH):", targetAmount);
@@ -48,6 +70,7 @@ export const createCampaignOnChain = async (title, description, targetAmount, du
 
 export const getCampaignFromChain = async (campaignId) => {
   try {
+    checkBlockchainReady();
     console.log("Fetching campaign", campaignId, "from blockchain...");
     const campaign = await contract.getCampaign(campaignId);
     
@@ -68,6 +91,7 @@ export const getCampaignFromChain = async (campaignId) => {
 
 export const contributeToCampaign = async (campaignId, amountETH) => {
   try {
+    checkBlockchainReady();
     console.log("Contributing to campaign", campaignId, "amount:", amountETH, "ETH");
     
     const tx = await contract.contribute(campaignId, {
@@ -90,6 +114,7 @@ export const contributeToCampaign = async (campaignId, amountETH) => {
 
 export const getCampaignCount = async () => {
   try {
+    checkBlockchainReady();
     const count = await contract.getCampaignCount();
     return Number(count);
   } catch (error) {
@@ -100,6 +125,7 @@ export const getCampaignCount = async () => {
 
 export const withdrawFunds = async (campaignId) => {
   try {
+    checkBlockchainReady();
     console.log("Withdrawing funds from campaign", campaignId);
     
     const tx = await contract.withdrawFunds(campaignId);
