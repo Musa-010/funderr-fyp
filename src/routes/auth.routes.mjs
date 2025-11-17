@@ -3,7 +3,7 @@ import User from '../models/User.mjs';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
-import nodemailer from 'nodemailer';
+import { sendResetCode, sendSignupCode } from '../services/Send-email.mjs';
 
 // Load environment variables
 dotenv.config();
@@ -186,22 +186,10 @@ router.post('/request-password-reset', async (req, res) => {
     // Generate a 6-digit code
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     resetCodes[email] = { code, expires: Date.now() + 15 * 60 * 1000 };
-    // Send code via email (use nodemailer for real email)
-    // For demo, just log it
-    console.log(`Password reset code for ${email}: ${code}`);
-    // Uncomment and configure for real email:
-    /*
-    const transporter = nodemailer.createTransport({
-      service: 'Gmail',
-      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS }
-    });
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: email,
-      subject: 'Your Password Reset Code',
-      text: `Your password reset code is: ${code}`
-    });
-    */
+    
+    // Send code via Resend
+    await sendResetCode(email, code);
+    
     res.status(200).json({ message: 'Reset code sent to email' });
   } catch (error) {
     console.error('Request password reset error:', error);
@@ -234,20 +222,28 @@ router.post('/reset-password', async (req, res) => {
 router.post('/send-signup-code', async (req, res) => {
   try {
     const { email } = req.body;
+    
+    if (!email) {
+      return res.status(400).json({ message: 'Email is required' });
+    }
+    
     // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: 'Email already in use' });
     }
+    
     // Generate a 6-digit code
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     resetCodes[email] = { code, expires: Date.now() + 15 * 60 * 1000 };
-    // Log code to console (simulate email)
-    console.log(`Signup verification code for ${email}: ${code}`);
+    
+    // Send code via Resend
+    await sendSignupCode(email, code);
+    
     res.status(200).json({ message: 'Signup code sent to email' });
   } catch (error) {
     console.error('Send signup code error:', error);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: 'Failed to send verification code' });
   }
 });
 
