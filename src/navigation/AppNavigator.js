@@ -46,6 +46,7 @@ const AuthNavigator = () => {
       <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} options={{ headerShown: true }} />
       <Stack.Screen name="DonorProfileCreation" component={DonorProfileCreationScreen} options={{ headerShown: true }} />
       <Stack.Screen name="CampaignProfileCreation" component={CampaignProfileCreationScreen} options={{ headerShown: true }} />
+      <Stack.Screen name="AdminPortal" component={AdminPortalScreen} options={{ headerShown: true, title: 'Admin Portal' }} />
     </Stack.Navigator>
   );
 };
@@ -77,7 +78,7 @@ const AppNavigator = () => {
   if (isLoading) {
     return <LoadingScreen message="Loading your dreams..." />;
   }
-
+ 
   // Configure linking for web and deep links
   const linking = {
     prefixes: [Linking.createURL('/'), 'https://funderrapp.com'],

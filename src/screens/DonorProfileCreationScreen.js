@@ -21,7 +21,6 @@ import { Ionicons } from '@expo/vector-icons';
 const { width, height } = Dimensions.get('window');
 
 const DonorProfileCreationScreen = ({ navigation }) => {
-  const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [email, setEmail] = useState('');
@@ -67,24 +66,20 @@ const DonorProfileCreationScreen = ({ navigation }) => {
     // Clear previous messages
     setMessage('');
     setMessageType('');
-    
     // Form validation
-    if (!name || !phone || !address) {
+    if (!phone || !address) {
       setMessage('Please fill in all fields');
       setMessageType('error');
       return;
     }
-
     if (phone.length < 10) {
       setMessage('Please enter a valid phone number');
       setMessageType('error');
       return;
     }
-
     setIsLoading(true);
     setMessage('Creating your profile...');
     setMessageType('info');
-
     try {
       // Get user email and ID from storage
       const userId = await AsyncStorage.getItem('userId');
@@ -99,7 +94,6 @@ const DonorProfileCreationScreen = ({ navigation }) => {
       const { ApiService } = require('../services/ApiService');
       await ApiService.updateUserProfile({
         role: 'donor',
-        name,
         phone,
         address,
         email: userEmail
@@ -182,31 +176,7 @@ const DonorProfileCreationScreen = ({ navigation }) => {
 
             {/* Form Section */}
             <View style={styles.formSection}>
-              {/* Name Input */}
-              <Animatable.View
-                style={[
-                  styles.inputContainer,
-                  focusedField === 'name' && styles.inputFocused
-                ]}
-                animation={focusedField === 'name' ? 'pulse' : undefined}
-                duration={1000}
-              >
-                <MaterialIcons 
-                  name="person" 
-                  size={20} 
-                  color={focusedField === 'name' ? '#2563eb' : '#64748b'} 
-                  style={styles.inputIcon} 
-                />
-                <TextInput
-                  style={styles.textInput}
-                  placeholder="Full Name"
-                  placeholderTextColor="#94a3b8"
-                  value={name}
-                  onChangeText={setName}
-                  onFocus={() => setFocusedField('name')}
-                  onBlur={() => setFocusedField('')}
-                />
-              </Animatable.View>
+              {/* ...existing code... */}
 
               {/* Phone Input */}
               <Animatable.View

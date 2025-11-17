@@ -39,6 +39,14 @@ const requireAdmin = (req, res, next) => {
 // Create a new campaign
 router.post('/', authenticate, async (req, res) => {
   try {
+    // Check if user is restricted
+    if (req.user.status === 'restricted') {
+      return res.status(403).json({ 
+        message: 'Your account is restricted. You cannot create campaigns at this time. Please contact the administrator for assistance.',
+        code: 'USER_RESTRICTED'
+      });
+    }
+    
     const { title, description, goal, category, imageKey } = req.body;
     const campaign = new Campaign({
       title,
@@ -107,6 +115,17 @@ router.get('/user/:userId', authenticate, async (req, res) => {
     res.status(200).json(campaigns);
   } catch (error) {
     res.status(500).json({ message: 'Error fetching user campaigns', error });
+  }
+});
+
+// Delete a campaign (admin only)
+router.delete('/:id', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const campaign = await Campaign.findByIdAndDelete(req.params.id);
+    if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    res.status(200).json({ message: 'Campaign deleted successfully', id: req.params.id });
+  } catch (error) {
+    res.status(500).json({ message: 'Error deleting campaign', error });
   }
 });
 

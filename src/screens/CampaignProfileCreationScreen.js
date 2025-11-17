@@ -21,7 +21,6 @@ import { Ionicons } from '@expo/vector-icons';
 const { width, height } = Dimensions.get('window');
 
 const CampaignProfileCreationScreen = ({ navigation }) => {
-  const [name, setName] = useState("");
   const [organization, setOrganization] = useState("");
   const [description, setDescription] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -67,7 +66,7 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
     setMessageType('');
     
     // Validation
-    if (!name || !organization || !description) {
+    if (!organization || !description) {
       setMessage('Please fill in all fields.');
       setMessageType('error');
       return;
@@ -91,7 +90,6 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
       const { ApiService } = require('../services/ApiService');
       await ApiService.updateUserProfile({
         role: 'campaign_creator',
-        name,
         organization,
         description,
         email
@@ -174,31 +172,7 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
 
               {/* Form Section */}
               <View style={styles.formSection}>
-                {/* Name Input */}
-                <Animatable.View
-                  style={[
-                    styles.inputContainer,
-                    focusedField === 'name' && styles.inputFocused
-                  ]}
-                  animation={focusedField === 'name' ? 'pulse' : undefined}
-                  duration={1000}
-                >
-                  <MaterialIcons 
-                    name="person" 
-                    size={20} 
-                    color={focusedField === 'name' ? '#2563eb' : '#64748b'} 
-                    style={styles.inputIcon} 
-                  />
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="Your Name"
-                    placeholderTextColor="#94a3b8"
-                    value={name}
-                    onChangeText={setName}
-                    onFocus={() => setFocusedField('name')}
-                    onBlur={() => setFocusedField('')}
-                  />
-                </Animatable.View>
+                {/* ...existing code... */}
 
                 {/* Organization Input */}
                 <Animatable.View
@@ -244,7 +218,7 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
                   />
                   <TextInput
                     style={[styles.textInput, styles.textArea]}
-                    placeholder="Campaign Description"
+                    placeholder="Organization Description"
                     placeholderTextColor="#94a3b8"
                     value={description}
                     onChangeText={setDescription}
