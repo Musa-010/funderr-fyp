@@ -8,7 +8,6 @@ import db from './db/connection.mjs';
 import authRoutes from './routes/auth.routes.mjs';
 import usersRoutes from './routes/users.routes.mjs';
 import userRoutes from './routes/users.routes.mjs';
-import blockchainRoutes from './routes/blockchain.routes.mjs';
 
 // Load environment variables
 dotenv.config();
@@ -98,7 +97,6 @@ import campaignsRoutes from './routes/campaigns.routes.mjs';
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/campaigns', campaignsRoutes);
-app.use('/api/blockchain', blockchainRoutes);
 
 // Connect to database and start server
 const startServer = async () => {
