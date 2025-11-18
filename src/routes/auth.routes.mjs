@@ -243,7 +243,10 @@ router.post('/send-signup-code', async (req, res) => {
     res.status(200).json({ message: 'Signup code sent to email' });
   } catch (error) {
     console.error('Send signup code error:', error);
-    res.status(500).json({ message: 'Failed to send verification code' });
+    res.status(500).json({ 
+      message: 'Failed to send verification code',
+      error: error.message 
+    });
   }
 });
 
