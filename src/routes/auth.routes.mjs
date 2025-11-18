@@ -221,28 +221,36 @@ router.post('/reset-password', async (req, res) => {
 // Send signup code to any email (for registration verification)
 router.post('/send-signup-code', async (req, res) => {
   try {
+    console.log('Received send-signup-code request:', req.body);
     const { email } = req.body;
     
     if (!email) {
+      console.log('Email is missing from request');
       return res.status(400).json({ message: 'Email is required' });
     }
     
+    console.log('Checking if user exists:', email);
     // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
+      console.log('User already exists:', email);
       return res.status(400).json({ message: 'Email already in use' });
     }
     
     // Generate a 6-digit code
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     resetCodes[email] = { code, expires: Date.now() + 15 * 60 * 1000 };
+    console.log('Generated code for:', email);
     
     // Send code via Resend
+    console.log('Calling sendSignupCode function...');
     await sendSignupCode(email, code);
     
+    console.log('Signup code sent successfully to:', email);
     res.status(200).json({ message: 'Signup code sent to email' });
   } catch (error) {
     console.error('Send signup code error:', error);
+    console.error('Error stack:', error.stack);
     res.status(500).json({ 
       message: 'Failed to send verification code',
       error: error.message 
