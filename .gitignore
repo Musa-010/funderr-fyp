@@ -3,6 +3,13 @@
 # dependencies
 node_modules/
 
+# Blockchain specific
+blockchain/node_modules/
+blockchain/artifacts/
+blockchain/cache/
+blockchain/coverage/
+blockchain/.env
+
 # Expo
 .expo/
 dist/
