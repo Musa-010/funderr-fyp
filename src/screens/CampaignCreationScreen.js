@@ -19,6 +19,8 @@ import { MaterialIcons, Ionicons } from '@expo/vector-icons';
 import * as Animatable from 'react-native-animatable';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../services/ApiService';
+import { createFund, getContractWithSigner } from '../blockchain/contract';
+import { ethers } from 'ethers';
 
 const { width, height } = Dimensions.get('window');
 
@@ -91,7 +93,36 @@ const CampaignCreationScreen = ({ navigation }) => {
         goal: parseFloat(fundingGoal),
         category: category.toUpperCase(),
       };
-      await ApiService.createCampaign(campaignData);
+      
+      // Create campaign in backend first
+      const backendResult = await ApiService.createCampaign(campaignData);
+      
+      // Try to deploy to blockchain (web only)
+      let blockchainTxHash = null;
+      if (typeof window !== 'undefined' && window.ethereum) {
+        try {
+          const provider = new ethers.BrowserProvider(window.ethereum);
+          const signer = await provider.getSigner();
+          
+          // Deploy smart contract with 30 days duration
+          const tx = await createFund(signer, title, fundingGoal, 30);
+          blockchainTxHash = tx?.transactionHash || 'pending';
+          console.log('Blockchain campaign created:', blockchainTxHash);
+          
+          // Update backend with blockchain tx hash if available
+          if (blockchainTxHash && backendResult._id) {
+            try {
+              await ApiService.updateCampaign(backendResult._id, { blockchainTxHash });
+            } catch (updateErr) {
+              console.warn('Failed to update campaign with blockchain hash:', updateErr);
+            }
+          }
+        } catch (blockchainErr) {
+          console.warn('Blockchain deployment failed, campaign created on backend only:', blockchainErr);
+          // Don't fail the campaign creation if blockchain fails
+        }
+      }
+      
       setMessage('Your campaign has been submitted for review and will be published within 24 hours.');
       setMessageType('success');
       setTimeout(() => {

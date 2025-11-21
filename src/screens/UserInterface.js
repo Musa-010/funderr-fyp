@@ -25,6 +25,7 @@ import { ApiService } from '../services/ApiService';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import * as Animatable from 'react-native-animatable';
+import { donate, getContract } from '../blockchain/contract';
 
 const CROWDFUNDING_QUOTE =
   'Small contributions create extraordinary change';
@@ -175,6 +176,8 @@ const UserInterface = ({ navigation }) => {
   const [donateAmount, setDonateAmount] = useState('');
   const [donatedCampaigns, setDonatedCampaigns] = useState([]);
   const [campaignOverrides, setCampaignOverrides] = useState({}); // { [id]: { raised?: number, deleted?: true } }
+  const [message, setMessage] = useState('');
+  const [messageType, setMessageType] = useState('');
   // Wallet connection state
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletConnected, setWalletConnected] = useState(false);
@@ -515,13 +518,14 @@ const UserInterface = ({ navigation }) => {
     setActiveTab('trending'); // Default to trending tab when opening explore
   };
 
-  // Handle donate action (static / local state only)
-  const handleDonate = () => {
+  // Handle donate action (with blockchain integration)
+  const handleDonate = async () => {
     const amt = Number(donateAmount);
     if (!selectedCampaign || !amt || isNaN(amt) || amt <= 0) {
       Alert.alert('Invalid amount', 'Please enter a valid donation amount');
       return;
     }
+    
     const campaignId = selectedCampaign._id || selectedCampaign.id;
 
     // Prevent donating more than remaining required amount (if a numeric goal exists)
@@ -538,13 +542,34 @@ const UserInterface = ({ navigation }) => {
         return;
       }
     } catch (e) {
-      // If parsing fails, fall back to default behavior (allow donation)
       console.warn('Failed to validate donation amount against campaign goal', e);
+    }
+
+    // Try blockchain donation first (if wallet connected)
+    let blockchainTxHash = null;
+    if (typeof window !== 'undefined' && window.ethereum && walletConnected && ethersSigner) {
+      try {
+        setMessage('Processing blockchain donation...');
+        setMessageType('info');
+        
+        // Convert campaignId to number if it's a string
+        const campaignNumber = typeof campaignId === 'string' ? parseInt(campaignId) : campaignId;
+        const tx = await donate(ethersSigner, campaignNumber, amt);
+        blockchainTxHash = tx?.transactionHash || 'pending';
+        
+        console.log('Blockchain donation completed:', blockchainTxHash);
+        setMessage(`Donation sent! Tx: ${blockchainTxHash?.substring(0, 10)}...`);
+        setMessageType('success');
+      } catch (blockchainErr) {
+        console.warn('Blockchain donation failed:', blockchainErr);
+        setMessage('Blockchain donation failed, updating backend only');
+        setMessageType('warning');
+      }
     }
 
     (async () => {
       try {
-        // Try updating on backend first
+        // Try updating on backend
         const updatedRemote = await ApiService.updateCampaign(campaignId, { raised: (selectedCampaign.raised || 0) + amt });
 
         // If updated successfully, apply remote response to local state
