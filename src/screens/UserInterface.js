@@ -520,6 +520,8 @@ const UserInterface = ({ navigation }) => {
 
   // Handle donate action (with blockchain integration)
   const handleDonate = async () => {
+    console.log("💰 Donation initiated");
+    
     const amt = Number(donateAmount);
     if (!selectedCampaign || !amt || isNaN(amt) || amt <= 0) {
       Alert.alert('Invalid amount', 'Please enter a valid donation amount');
@@ -527,6 +529,8 @@ const UserInterface = ({ navigation }) => {
     }
     
     const campaignId = selectedCampaign._id || selectedCampaign.id;
+    console.log("Campaign ID:", campaignId);
+    console.log("Donation amount:", amt);
 
     // Prevent donating more than remaining required amount (if a numeric goal exists)
     try {
@@ -545,32 +549,96 @@ const UserInterface = ({ navigation }) => {
       console.warn('Failed to validate donation amount against campaign goal', e);
     }
 
-    // Try blockchain donation first (if wallet connected)
+    // Try blockchain donation first (if wallet connected and on web)
     let blockchainTxHash = null;
+    let blockchainSuccess = false;
+
     if (typeof window !== 'undefined' && window.ethereum && walletConnected && ethersSigner) {
       try {
+        console.log("🔗 Web platform detected with wallet connection");
+        console.log("Wallet address:", walletAddress);
+        console.log("Provider exists:", !!ethersProvider);
+        console.log("Signer exists:", !!ethersSigner);
+        
+        // Verify wallet is on Sepolia before attempting donation
+        if (!ethersProvider) {
+          console.error("❌ No provider available");
+          throw new Error("Provider not initialized");
+        }
+
+        const network = await ethersProvider.getNetwork();
+        console.log("📡 Network check - Current chainId:", network.chainId, "Expected: 11155111");
+        
+        if (network.chainId !== 11155111n) {
+          console.warn("⚠️ Not on Sepolia! Current chainId:", network.chainId);
+          Alert.alert('Wrong Network', `Please switch to Sepolia testnet. You are on chain ${network.chainId}.`);
+          setMessage(`❌ Wrong network! Please switch to Sepolia (11155111). Current: ${network.chainId}`);
+          setMessageType('error');
+          return;
+        }
+        
+        console.log("✅ Network verified: Sepolia");
+
         setMessage('Processing blockchain donation...');
         setMessageType('info');
         
         // Convert campaignId to number if it's a string
-        const campaignNumber = typeof campaignId === 'string' ? parseInt(campaignId) : campaignId;
-        const tx = await donate(ethersSigner, campaignNumber, amt);
-        blockchainTxHash = tx?.transactionHash || 'pending';
+        const campaignNumber = typeof campaignId === 'string' ? parseInt(campaignId, 10) : campaignId;
+        console.log("📝 Campaign number (for blockchain):", campaignNumber);
+        console.log("📝 Donation amount (for blockchain):", amt);
         
-        console.log('Blockchain donation completed:', blockchainTxHash);
-        setMessage(`Donation sent! Tx: ${blockchainTxHash?.substring(0, 10)}...`);
+        if (isNaN(campaignNumber)) {
+          throw new Error(`Invalid campaign ID: ${campaignId}`);
+        }
+
+        console.log("🚀 Calling blockchain donate function...");
+        const tx = await donate(ethersSigner, campaignNumber, amt);
+        
+        if (!tx) {
+          throw new Error("No transaction returned from donate function");
+        }
+
+        blockchainTxHash = tx?.transactionHash || tx?.hash || 'pending';
+        blockchainSuccess = true;
+        
+        console.log('✅ Blockchain donation completed!');
+        console.log('Transaction hash:', blockchainTxHash);
+        
+        setMessage(`✅ Donation sent! Tx: ${blockchainTxHash?.substring(0, 10)}...`);
         setMessageType('success');
       } catch (blockchainErr) {
-        console.warn('Blockchain donation failed:', blockchainErr);
-        setMessage('Blockchain donation failed, updating backend only');
+        console.error('❌ Blockchain donation failed:', blockchainErr);
+        console.error('Error message:', blockchainErr.message);
+        console.error('Error code:', blockchainErr.code);
+        
+        setMessage(`⚠️ Blockchain error: ${blockchainErr.message}`);
         setMessageType('warning');
+        
+        Alert.alert(
+          'Blockchain Transaction Failed',
+          `Error: ${blockchainErr.message}\n\nBackend donation will still be recorded.`,
+          [{ text: 'OK' }]
+        );
       }
+    } else {
+      console.log("ℹ️ Skipping blockchain (not web or wallet not connected)");
+      console.log("Is window defined:", typeof window !== 'undefined');
+      console.log("Has ethereum:", typeof window !== 'undefined' && !!window.ethereum);
+      console.log("Wallet connected:", walletConnected);
+      console.log("Has signer:", !!ethersSigner);
     }
 
+    // Update backend regardless of blockchain success
     (async () => {
       try {
-        // Try updating on backend
-        const updatedRemote = await ApiService.updateCampaign(campaignId, { raised: (selectedCampaign.raised || 0) + amt });
+        console.log("📤 Updating backend with donation...");
+        const updatedRemote = await ApiService.updateCampaign(campaignId, { 
+          raised: (selectedCampaign.raised || 0) + amt,
+          ...(blockchainTxHash && { blockchainTxHash }) // Include tx hash if available
+        });
+
+        console.log("✅ Backend updated successfully");
+        console.log("New raised amount:", updatedRemote.raised);
 
         // If updated successfully, apply remote response to local state
         setTrendingCampaigns(prev => prev.map(c => (c._id === campaignId || c.id === campaignId) ? { ...c, raised: updatedRemote.raised } : c).filter(c => (c.raised || 0) < (c.goal || Infinity)));
@@ -580,13 +648,18 @@ const UserInterface = ({ navigation }) => {
         if ((updatedRemote.raised || 0) >= (updatedRemote.goal || Infinity)) {
           try {
             await ApiService.deleteCampaign(campaignId);
+            console.log("✅ Campaign deleted (goal reached)");
           } catch (e) {
             console.warn('Failed to delete campaign remotely', e);
           }
           setTrendingCampaigns(prev => prev.filter(c => !(c._id === campaignId || c.id === campaignId)));
           setUserCampaigns(prev => prev.filter(c => !(c._id === campaignId || c.id === campaignId)));
-          // Congratulate donor locally
-          try { Alert.alert('Thank you!', 'This donation completed the campaign.'); } catch (e) { /* ignore for web fallback */ }
+          
+          try { 
+            Alert.alert('Thank you!', 'This donation completed the campaign.'); 
+          } catch (e) { 
+            console.log('Alert not available (web fallback)'); 
+          }
         }
 
         // Reconciliation: remove any local override for this campaign since server accepted the change
@@ -634,8 +707,6 @@ const UserInterface = ({ navigation }) => {
         });
       }
     })();
-
-    // (donatedCampaigns is updated below once to avoid duplicates)
 
     // Persist campaign override (raised or deleted) so it survives reloads
     (async () => {
@@ -687,6 +758,8 @@ const UserInterface = ({ navigation }) => {
     setShowCampaignModal(false);
     setSelectedCampaign(null);
     setDonateAmount('');
+    
+    console.log("✅ Donation process completed");
   };
 
   // Wallet helpers
@@ -694,21 +767,103 @@ const UserInterface = ({ navigation }) => {
     // Web - injected provider (MetaMask)
     if (typeof window !== 'undefined' && window.ethereum) {
       try {
-        const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+        console.log("🔐 Attempting wallet connection...");
+        
+        // Request accounts
+        const accounts = await window.ethereum.request({ 
+          method: 'eth_requestAccounts' 
+        });
+        
         if (accounts && accounts.length > 0) {
+          console.log("✅ Accounts approved:", accounts);
+          
+          // Create provider and get signer
           const provider = new ethers.BrowserProvider(window.ethereum);
+          console.log("✅ BrowserProvider created");
+          
+          // Get current network
+          const network = await provider.getNetwork();
+          console.log("ℹ️ Current network:", network.name, "chainId:", network.chainId);
+          
+          // Check if on Sepolia (chainId: 11155111)
+          if (network.chainId !== 11155111n) {
+            console.warn("⚠️ Not on Sepolia! Current chainId:", network.chainId);
+            console.log("Attempting to switch to Sepolia...");
+            
+            try {
+              // Try to switch to Sepolia
+              await window.ethereum.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: '0xaa36a7' }], // 11155111 in hex
+              });
+              console.log("✅ Switched to Sepolia");
+            } catch (switchError) {
+              // If chain doesn't exist, add it
+              if (switchError.code === 4902) {
+                console.log("⚠️ Sepolia not found in MetaMask. Adding it...");
+                try {
+                  await window.ethereum.request({
+                    method: 'wallet_addEthereumChain',
+                    params: [{
+                      chainId: '0xaa36a7',
+                      chainName: 'Sepolia',
+                      rpcUrls: ['https://eth-sepolia.g.alchemy.com/v2/JKr_0zzfptD4Ie6et6JPg'],
+                      nativeCurrency: {
+                        name: 'Ethereum',
+                        symbol: 'ETH',
+                        decimals: 18,
+                      },
+                      blockExplorerUrls: ['https://sepolia.etherscan.io'],
+                    }],
+                  });
+                  console.log("✅ Sepolia network added and switched");
+                } catch (addError) {
+                  console.error("❌ Failed to add Sepolia:", addError);
+                  Alert.alert('Setup Failed', 'Could not add Sepolia network. Please add it manually in MetaMask settings.');
+                  return;
+                }
+              } else {
+                console.error("❌ Failed to switch to Sepolia:", switchError);
+                Alert.alert('Network Switch Failed', 'Please switch to Sepolia testnet manually in MetaMask. Error: ' + switchError.message);
+                return;
+              }
+            }
+          }
+          
+          // Get signer after network is confirmed
           const signer = await provider.getSigner();
+          console.log("✅ Signer obtained:", signer.address);
+          
+          // Verify we're on Sepolia one more time
+          const finalNetwork = await provider.getNetwork();
+          console.log("✅ Final network verification:", finalNetwork.name, "chainId:", finalNetwork.chainId);
+          
+          if (finalNetwork.chainId !== 11155111n) {
+            console.error("❌ Still not on Sepolia after switch attempt");
+            Alert.alert('Wrong Network', 'Please make sure you are on Sepolia testnet. Current chainId: ' + finalNetwork.chainId);
+            return;
+          }
+          
           setEthersProvider(provider);
           setEthersSigner(signer);
           setWalletConnected(true);
           setWalletAddress(accounts[0]);
           setWalletProviderType('injected');
           setWalletModalOpen(false);
+          setMessage('✅ Wallet connected to Sepolia!');
+          setMessageType('success');
+          
+          console.log("✅ Wallet connection complete");
           return;
         }
       } catch (e) {
-        console.warn('User rejected wallet connection or error occurred', e);
-        Alert.alert('Wallet Connection Failed', 'Please allow the connection in your wallet.');
+        console.error('❌ Wallet connection error:', e);
+        
+        if (e.code === 4001) {
+          Alert.alert('Connection Rejected', 'You rejected the connection request');
+        } else {
+          Alert.alert('Wallet Connection Failed', `Error: ${e.message}`);
+        }
         return;
       }
     }
@@ -738,6 +893,73 @@ const UserInterface = ({ navigation }) => {
     setWalletAddress(null);
     setWalletProviderType(null);
   };
+
+  // Setup network and account change listeners
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.ethereum) {
+      return;
+    }
+
+    // Listen for network/chain changes
+    const handleChainChanged = async (chainId) => {
+      console.log("🔄 Chain changed to:", chainId);
+      const chainIdDecimal = parseInt(chainId, 16);
+      
+      if (chainIdDecimal !== 11155111) {
+        console.warn("⚠️ Network changed away from Sepolia! New chainId:", chainIdDecimal);
+        setMessage(`⚠️ Wrong network! You are on chain ${chainIdDecimal}. Please switch to Sepolia (11155111).`);
+        setMessageType('warning');
+        
+        // Try to auto-switch back to Sepolia
+        try {
+          await window.ethereum.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: '0xaa36a7' }], // Sepolia
+          });
+          console.log("✅ Auto-switched back to Sepolia");
+        } catch (e) {
+          console.error("❌ Failed to auto-switch to Sepolia:", e);
+        }
+      } else {
+        console.log("✅ Back on Sepolia network");
+        setMessage("✅ Connected to Sepolia testnet");
+        setMessageType('success');
+      }
+    };
+
+    // Listen for account changes
+    const handleAccountsChanged = (accounts) => {
+      console.log("👤 Accounts changed:", accounts);
+      
+      if (accounts.length === 0) {
+        console.warn("⚠️ Wallet disconnected");
+        setWalletConnected(false);
+        setWalletAddress(null);
+        setMessage("⚠️ Wallet disconnected");
+        setMessageType('warning');
+      } else if (accounts[0] !== walletAddress) {
+        console.log("✅ Account switched to:", accounts[0]);
+        setWalletAddress(accounts[0]);
+        setMessage(`✅ Switched to account: ${accounts[0].substring(0, 6)}...${accounts[0].substring(38)}`);
+        setMessageType('success');
+      }
+    };
+
+    // Add listeners
+    window.ethereum.on('chainChanged', handleChainChanged);
+    window.ethereum.on('accountsChanged', handleAccountsChanged);
+
+    console.log("✅ Network and account listeners attached");
+
+    // Cleanup listeners on unmount
+    return () => {
+      if (window.ethereum) {
+        window.ethereum.removeListener('chainChanged', handleChainChanged);
+        window.ethereum.removeListener('accountsChanged', handleAccountsChanged);
+        console.log("🧹 Network and account listeners removed");
+      }
+    };
+  }, [walletAddress]);
 
   // Computed: remaining amount for the selected campaign (in ETH)
   const selectedRemaining = (() => {
