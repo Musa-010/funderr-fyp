@@ -174,16 +174,28 @@ export default function HomeScreen({ navigation }) {
       >
         {/* Hero Section */}
         <View style={styles.heroSection}>
-          <View style={styles.heroBackgroundElements}>
-            <Animatable.View animation="pulse" iterationCount="infinite" duration={6000} style={styles.heroBackground1} />
-            <Animatable.View animation="pulse" iterationCount="infinite" duration={8000} style={styles.heroBackground2} />
-          </View>
+          {/* Background Image */}
+          <Image 
+            source={{
+              uri: 'https://images.unsplash.com/photo-1559027615-cd4628902d4a?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80'
+            }}
+            style={styles.heroBackgroundImage}
+            defaultSource={{uri: 'https://via.placeholder.com/400x200/2E86AB/ffffff?text=Crowdfunding'}}
+          />
+          
+          {/* Dark Overlay for Better Text Readability */}
+          <LinearGradient
+            colors={['rgba(0,0,0,0.6)', 'rgba(0,0,0,0.4)', 'rgba(0,0,0,0.7)']}
+            style={styles.heroOverlay}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
           
           <View style={styles.heroGrid}>
             {/* Hero Text */}
             <Animatable.View
               ref={heroRef}
-              animation="fadeInLeft" 
+              animation="fadeInUp" 
               duration={1000} 
               delay={1100}
               style={styles.heroTextContainer}
@@ -195,28 +207,6 @@ export default function HomeScreen({ navigation }) {
               <Text style={styles.heroSubtitle}>
                 Connect with meaningful projects and make a lasting impact through secure, transparent crowdfunding.
               </Text>
-            </Animatable.View>
-            
-            {/* Hero Image */}
-            <Animatable.View
-              animation="fadeInRight" 
-              duration={1000} 
-              delay={1400}
-              style={styles.heroImageContainer}
-            >
-              <View style={styles.heroImageWrapper}>
-                <Image 
-                  source={{
-                    uri: 'https://images.unsplash.com/photo-1559027615-cd4628902d4a?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80'
-                  }}
-                  style={styles.heroImage}
-                  defaultSource={{uri: 'https://via.placeholder.com/400x200/2E86AB/ffffff?text=Crowdfunding'}}
-                />
-                <LinearGradient
-                  colors={['transparent', 'rgba(0,0,0,0.2)']}
-                  style={styles.heroImageOverlay}
-                />
-              </View>
             </Animatable.View>
           </View>
         </View>
@@ -587,91 +577,63 @@ const styles = StyleSheet.create({
   // Hero Section
   heroSection: {
     paddingHorizontal: 20,
-    paddingVertical: 80,
+    paddingVertical: 120,
     position: 'relative',
-    backgroundColor: '#f0fdfa',
+    minHeight: 500,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  heroBackgroundElements: {
+  heroBackgroundImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  heroOverlay: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
   },
-  heroBackground1: {
-    position: 'absolute',
-    top: -160,
-    right: -160,
-    width: 320,
-    height: 320,
-    backgroundColor: '#14b8a6',
-    borderRadius: 160,
-    opacity: 0.1,
-  },
-  heroBackground2: {
-    position: 'absolute',
-    bottom: -128,
-    left: -128,
-    width: 256,
-    height: 256,
-    backgroundColor: '#8b5cf6',
-    borderRadius: 128,
-    opacity: 0.15,
-  },
   heroGrid: {
     flexDirection: 'column',
     alignItems: 'center',
     zIndex: 10,
+    width: '100%',
   },
   heroTextContainer: {
     alignItems: 'center',
-    marginBottom: 40,
     paddingHorizontal: 20,
+    zIndex: 20,
   },
   heroTitle: {
-    fontSize: 36,
+    fontSize: 40,
     fontWeight: 'bold',
-    color: '#111827',
+    color: '#ffffff',
     textAlign: 'center',
-    lineHeight: 44,
+    lineHeight: 48,
     marginBottom: 24,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 10,
   },
   heroTitleGradient: {
     color: '#14b8a6',
   },
   heroSubtitle: {
     fontSize: 18,
-    color: '#6b7280',
+    color: '#f3f4f6',
     textAlign: 'center',
     lineHeight: 28,
-    marginBottom: 32,
     maxWidth: 600,
-  },
-  heroImageContainer: {
-    width: '100%',
-    paddingHorizontal: 20,
-  },
-  heroImageWrapper: {
-    position: 'relative',
-    borderRadius: 24,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.25,
-    shadowRadius: 24,
-    elevation: 12,
-  },
-  heroImage: {
-    width: '100%',
-    height: 280,
-    resizeMode: 'cover',
-  },
-  heroImageOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+    textShadowColor: 'rgba(0, 0, 0, 0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 5,
   },
 
   // Stats Section - Modern Compact Cards
