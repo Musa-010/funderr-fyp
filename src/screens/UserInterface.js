@@ -174,6 +174,12 @@ const UserInterface = ({ navigation }) => {
   const [selectedCampaign, setSelectedCampaign] = useState(null);
   const [showCampaignModal, setShowCampaignModal] = useState(false);
   const [donateAmount, setDonateAmount] = useState('');
+  const [showDonationConfirm, setShowDonationConfirm] = useState(false);
+  const [walletBalance, setWalletBalance] = useState(null);
+  const [showErrorModal, setShowErrorModal] = useState(false);
+  const [errorModalTitle, setErrorModalTitle] = useState('');
+  const [errorModalMessage, setErrorModalMessage] = useState('');
+  const [errorModalIcon, setErrorModalIcon] = useState('error-outline');
   const [donatedCampaigns, setDonatedCampaigns] = useState([]);
   const [campaignOverrides, setCampaignOverrides] = useState({}); // { [id]: { raised?: number, deleted?: true } }
   const [message, setMessage] = useState('');
@@ -518,36 +524,140 @@ const UserInterface = ({ navigation }) => {
     setActiveTab('trending'); // Default to trending tab when opening explore
   };
 
-  // Handle donate action (with blockchain integration)
-  const handleDonate = async () => {
-    console.log("💰 Donation initiated");
+  // Helper function to show error modal
+  const showError = (title, message, icon = 'error-outline') => {
+    setErrorModalTitle(title);
+    setErrorModalMessage(message);
+    setErrorModalIcon(icon);
+    setShowErrorModal(true);
+  };
+
+  // Handle donate button click - show confirmation dialog
+  const handleDonateClick = async () => {
+    console.log("💰 Donation validation initiated");
+    console.log("Current states:", {
+      showDonationConfirm,
+      selectedCampaign: selectedCampaign?.title,
+      donateAmount,
+      walletConnected,
+      walletAddress
+    });
     
     const amt = Number(donateAmount);
     if (!selectedCampaign || !amt || isNaN(amt) || amt <= 0) {
-      Alert.alert('Invalid amount', 'Please enter a valid donation amount');
+      console.error("❌ Invalid amount validation failed");
+      Alert.alert('Invalid Amount', 'Please enter a valid donation amount greater than 0');
       return;
     }
+    console.log("✅ Amount validation passed:", amt);
     
+    // Step 1: Check if wallet is connected
+    if (typeof window === 'undefined' || !window.ethereum) {
+      console.error("❌ MetaMask not detected");
+      showError(
+        'MetaMask Not Found',
+        'MetaMask wallet extension is required to make donations.\n\nPlease install MetaMask from metamask.io and refresh the page.',
+        'account-balance-wallet'
+      );
+      return;
+    }
+
+    if (!walletConnected || !ethersProvider || !ethersSigner) {
+      console.error("❌ Wallet not connected");
+      showError(
+        'Wallet Not Connected',
+        'Please connect your MetaMask wallet before making a donation.\n\nClick the wallet icon in the top-right corner to connect.',
+        'link-off'
+      );
+      return;
+    }
+
+    console.log("✅ Wallet connected:", walletAddress);
+
     const campaignId = selectedCampaign._id || selectedCampaign.id;
     console.log("Campaign ID:", campaignId);
     console.log("Donation amount:", amt);
 
-    // Prevent donating more than remaining required amount (if a numeric goal exists)
+    // Step 2: Validate campaign goal
     try {
       const goalVal = selectedCampaign && selectedCampaign.goal !== undefined && selectedCampaign.goal !== null ? Number(selectedCampaign.goal) : Infinity;
       const raisedVal = selectedCampaign && selectedCampaign.raised !== undefined && selectedCampaign.raised !== null ? Number(selectedCampaign.raised) : 0;
       const remaining = isFinite(goalVal) ? Math.max(0, goalVal - raisedVal) : Infinity;
+      
       if (remaining <= 0) {
-        Alert.alert('Campaign fully funded', 'This campaign has already reached its goal.');
+        console.error("❌ Campaign fully funded");
+        showError(
+          'Campaign Fully Funded',
+          'This campaign has already reached its funding goal!\n\nThank you for your interest in supporting this cause.',
+          'check-circle'
+        );
         return;
       }
+      
       if (isFinite(remaining) && amt > remaining) {
-        Alert.alert('Amount exceeds remaining target', `You can only donate up to ${remaining} ETH to this campaign.`);
+        console.error(`❌ Amount exceeds remaining: ${amt} > ${remaining}`);
+        showError(
+          'Amount Exceeds Goal',
+          `The donation amount exceeds what's needed.\n\nMaximum you can donate: ${remaining} ETH\nYour entered amount: ${amt} ETH\n\nPlease adjust your donation amount.`,
+          'warning'
+        );
         return;
       }
+      console.log("✅ Campaign goal validation passed");
     } catch (e) {
       console.warn('Failed to validate donation amount against campaign goal', e);
     }
+
+    // Step 3: Check wallet balance
+    try {
+      console.log("💳 Checking wallet balance...");
+      const balance = await ethersProvider.getBalance(walletAddress);
+      const balanceInEth = Number(ethers.formatEther(balance));
+      setWalletBalance(balanceInEth);
+      
+      console.log("Wallet balance:", balanceInEth, "ETH");
+      console.log("Donation amount:", amt, "ETH");
+      
+      // Add buffer for gas fees (estimated ~0.001 ETH)
+      const requiredAmount = amt + 0.001;
+      
+      if (balanceInEth < requiredAmount) {
+        console.error(`❌ Insufficient balance: ${balanceInEth} < ${requiredAmount}`);
+        showError(
+          'Insufficient Balance',
+          `Your wallet doesn't have enough ETH for this donation.\n\n💰 Your Balance: ${balanceInEth.toFixed(6)} ETH\n💸 Required: ${amt} ETH (donation)\n⛽ Gas Fees: ~0.001 ETH\n\n📊 Total Needed: ${requiredAmount.toFixed(6)} ETH\n❌ Short By: ${(requiredAmount - balanceInEth).toFixed(6)} ETH\n\nPlease add more Sepolia ETH to your wallet.`,
+          'account-balance-wallet'
+        );
+        return;
+      }
+      
+      console.log("✅ Sufficient balance confirmed");
+    } catch (balanceError) {
+      console.error("❌ Failed to check balance:", balanceError);
+      showError(
+        'Balance Check Failed',
+        `Unable to verify your wallet balance.\n\nError: ${balanceError.message || 'Unknown error'}\n\nPlease check your wallet connection and try again.`,
+        'sync-problem'
+      );
+      return;
+    }
+
+    // Step 4: Show confirmation dialog
+    console.log("✅ All validations passed, showing confirmation dialog");
+    console.log("Selected campaign:", selectedCampaign);
+    console.log("Donation amount:", donateAmount);
+    console.log("Wallet balance:", walletBalance);
+    setShowDonationConfirm(true);
+    console.log("📋 Confirmation modal state set to true");
+  };
+
+  // Actual donation execution after confirmation
+  const handleDonateConfirmed = async () => {
+    console.log("💰 Donation confirmed, executing transaction...");
+    setShowDonationConfirm(false);
+    
+    const amt = Number(donateAmount);
+    const campaignId = selectedCampaign._id || selectedCampaign.id;
 
     // Try blockchain donation first (if wallet connected and on web)
     let blockchainTxHash = null;
@@ -592,17 +702,27 @@ const UserInterface = ({ navigation }) => {
         }
 
         console.log("🚀 Calling blockchain donate function...");
-        const tx = await donate(ethersSigner, campaignNumber, amt);
+        const receipt = await donate(ethersSigner, campaignNumber, amt);
+        console.log("📦 Receipt received:", receipt);
         
-        if (!tx) {
-          throw new Error("No transaction returned from donate function");
+        if (!receipt) {
+          throw new Error("No transaction receipt returned from donate function");
         }
 
-        blockchainTxHash = tx?.transactionHash || tx?.hash || 'pending';
+        // Extract hash from receipt (added by contract.js)
+        blockchainTxHash = receipt.hash || receipt.transactionHash;
+        console.log("🔍 Transaction hash extracted:", blockchainTxHash);
+        
+        if (!blockchainTxHash) {
+          console.warn("⚠️ No transaction hash found in receipt");
+          blockchainTxHash = 'pending';
+        }
+        
         blockchainSuccess = true;
         
         console.log('✅ Blockchain donation completed!');
         console.log('Transaction hash:', blockchainTxHash);
+        console.log('Block number:', receipt.blockNumber);
         
         setMessage(`✅ Donation sent! Tx: ${blockchainTxHash?.substring(0, 10)}...`);
         setMessageType('success');
@@ -1145,7 +1265,7 @@ const UserInterface = ({ navigation }) => {
 
             <View style={styles.campaignModalActions}>
               <TouchableOpacity
-                onPress={handleDonate}
+                onPress={handleDonateClick}
                 style={[donateDisabled && styles.primaryBtnDisabled]}
                 disabled={donateDisabled}
               >
@@ -1166,6 +1286,130 @@ const UserInterface = ({ navigation }) => {
         </View>
         );
       })()}
+
+      {/* Donation Confirmation Modal */}
+      {showDonationConfirm && selectedCampaign && (
+        <View style={styles.modalBackdrop}>
+          <View style={styles.confirmationModal}>
+            <View style={styles.confirmationHeader}>
+              <LinearGradient
+                colors={['#9370DB', '#14b8a6']}
+                style={styles.confirmationHeaderGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <MaterialIcons name="check-circle-outline" size={28} color="#fff" style={{ marginRight: 10 }} />
+                <Text style={styles.confirmationHeaderText}>Confirm Donation</Text>
+              </LinearGradient>
+            </View>
+
+            <ScrollView style={styles.confirmationScrollView} showsVerticalScrollIndicator={false}>
+              <View style={styles.confirmationContent}>
+                <Text style={styles.confirmationLabel}>You are about to donate:</Text>
+                <View style={styles.confirmationAmountBox}>
+                  <MaterialIcons name="account-balance-wallet" size={24} color="#9370DB" />
+                  <Text style={styles.confirmationAmount}>{donateAmount} ETH</Text>
+                </View>
+
+                <View style={styles.confirmationDivider} />
+
+                <Text style={styles.confirmationLabel}>Campaign Details:</Text>
+                <View style={styles.confirmationCampaignBox}>
+                  <View style={styles.confirmationRow}>
+                    <MaterialIcons name="campaign" size={20} color="#64748b" />
+                    <Text style={styles.confirmationCampaignTitle}>{selectedCampaign.title}</Text>
+                  </View>
+                  <Text style={styles.confirmationCampaignDesc} numberOfLines={3}>
+                    {selectedCampaign.desc}
+                  </Text>
+                  <View style={styles.confirmationStatsRow}>
+                    <View style={styles.confirmationStat}>
+                      <Text style={styles.confirmationStatLabel}>Goal</Text>
+                      <Text style={styles.confirmationStatValue}>{selectedCampaign.goal || 0} ETH</Text>
+                    </View>
+                    <View style={styles.confirmationStat}>
+                      <Text style={styles.confirmationStatLabel}>Raised</Text>
+                      <Text style={styles.confirmationStatValue}>{selectedCampaign.raised || 0} ETH</Text>
+                    </View>
+                  </View>
+                </View>
+
+                <View style={styles.confirmationDivider} />
+
+                {walletBalance && (
+                  <View style={styles.confirmationBalanceBox}>
+                    <MaterialIcons name="account-balance" size={18} color="#64748b" />
+                    <Text style={styles.confirmationBalanceText}>
+                      Your Balance: {walletBalance.toFixed(6)} ETH
+                    </Text>
+                  </View>
+                )}
+
+                <View style={styles.confirmationWarning}>
+                  <MaterialIcons name="info-outline" size={18} color="#f59e0b" />
+                  <Text style={styles.confirmationWarningText}>
+                    This transaction will be processed on the Sepolia blockchain. Gas fees apply.
+                  </Text>
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={styles.confirmationActions}>
+              <TouchableOpacity
+                style={styles.confirmationCancelBtn}
+                onPress={() => setShowDonationConfirm(false)}
+              >
+                <Text style={styles.confirmationCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.confirmationConfirmBtn}
+                onPress={handleDonateConfirmed}
+              >
+                <LinearGradient
+                  colors={['#9370DB', '#14b8a6']}
+                  style={styles.confirmationConfirmGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                >
+                  <MaterialIcons name="send" size={20} color="#fff" style={{ marginRight: 8 }} />
+                  <Text style={styles.confirmationConfirmText}>Confirm & Send</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Error Modal */}
+      {showErrorModal && (
+        <View style={styles.modalBackdrop}>
+          <View style={styles.errorModal}>
+            <View style={styles.errorModalHeader}>
+              <MaterialIcons name={errorModalIcon} size={48} color="#ef4444" />
+            </View>
+            
+            <View style={styles.errorModalContent}>
+              <Text style={styles.errorModalTitle}>{errorModalTitle}</Text>
+              <Text style={styles.errorModalMessage}>{errorModalMessage}</Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.errorModalButton}
+              onPress={() => setShowErrorModal(false)}
+            >
+              <LinearGradient
+                colors={['#ef4444', '#dc2626']}
+                style={styles.errorModalButtonGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <Text style={styles.errorModalButtonText}>Got It</Text>
+              </LinearGradient>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {/* Wallet Modal */}
       {walletModalOpen && (
@@ -2956,6 +3200,256 @@ const extraStyles = StyleSheet.create({
     color: '#fff',
     fontWeight: '600',
     fontSize: 16
+  },
+
+  // Donation Confirmation Modal Styles
+  confirmationModal: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: '90%',
+    maxWidth: 500,
+    maxHeight: '85%',
+    shadowColor: '#9370DB',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 24,
+    elevation: 12,
+    overflow: 'hidden',
+    flexDirection: 'column',
+  },
+  confirmationHeader: {
+    overflow: 'hidden',
+  },
+  confirmationHeaderGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 18,
+    paddingHorizontal: 24,
+  },
+  confirmationHeaderText: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  confirmationScrollView: {
+    flex: 1,
+  },
+  confirmationContent: {
+    padding: 24,
+  },
+  confirmationLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#64748b',
+    marginBottom: 12,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  confirmationAmountBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 16,
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+    borderWidth: 2,
+    borderColor: '#e0e7ff',
+  },
+  confirmationAmount: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: '#9370DB',
+    marginLeft: 12,
+  },
+  confirmationDivider: {
+    height: 1,
+    backgroundColor: '#e2e8f0',
+    marginVertical: 20,
+  },
+  confirmationCampaignBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 20,
+  },
+  confirmationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  confirmationCampaignTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1e293b',
+    marginLeft: 8,
+    flex: 1,
+  },
+  confirmationCampaignDesc: {
+    fontSize: 14,
+    color: '#64748b',
+    lineHeight: 20,
+    marginBottom: 12,
+  },
+  confirmationStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  confirmationStat: {
+    alignItems: 'center',
+  },
+  confirmationStatLabel: {
+    fontSize: 12,
+    color: '#94a3b8',
+    marginBottom: 4,
+    fontWeight: '600',
+  },
+  confirmationStatValue: {
+    fontSize: 16,
+    color: '#1e293b',
+    fontWeight: '700',
+  },
+  confirmationBalanceBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f0fdf4',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 12,
+  },
+  confirmationBalanceText: {
+    fontSize: 14,
+    color: '#166534',
+    marginLeft: 8,
+    fontWeight: '600',
+  },
+  confirmationWarning: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: '#fffbeb',
+    borderRadius: 8,
+    padding: 12,
+    borderLeftWidth: 4,
+    borderLeftColor: '#f59e0b',
+  },
+  confirmationWarningText: {
+    fontSize: 12,
+    color: '#92400e',
+    marginLeft: 8,
+    flex: 1,
+    lineHeight: 18,
+  },
+  confirmationActions: {
+    flexDirection: 'row',
+    padding: 20,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  confirmationCancelBtn: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  confirmationCancelText: {
+    color: '#475569',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  confirmationConfirmBtn: {
+    flex: 1,
+    borderRadius: 12,
+    overflow: 'hidden',
+    shadowColor: '#9370DB',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  confirmationConfirmGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+  },
+  confirmationConfirmText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+
+  // Error Modal Styles
+  errorModal: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: '88%',
+    maxWidth: 450,
+    shadowColor: '#ef4444',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 24,
+    elevation: 12,
+    overflow: 'hidden',
+    alignItems: 'center',
+    padding: 24,
+  },
+  errorModalHeader: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#fee2e2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+  },
+  errorModalContent: {
+    alignItems: 'center',
+    marginBottom: 24,
+    width: '100%',
+  },
+  errorModalTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#1e293b',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  errorModalMessage: {
+    fontSize: 15,
+    color: '#64748b',
+    lineHeight: 24,
+    textAlign: 'center',
+    paddingHorizontal: 8,
+  },
+  errorModalButton: {
+    width: '100%',
+    borderRadius: 12,
+    overflow: 'hidden',
+    shadowColor: '#ef4444',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  errorModalButtonGradient: {
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorModalButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
 });
 

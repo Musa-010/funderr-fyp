@@ -98,14 +98,31 @@ export const createFund = async (signer, title, goal, durationDays) => {
 // Donate to a campaign
 export const donate = async (signer, campaignId, amount) => {
   try {
+    console.log("🔗 contract.js - Creating donation transaction...");
+    console.log("Campaign ID:", campaignId, "Amount:", amount);
+    
     const contractWithSigner = await getContractWithSigner(signer);
     const amountInWei = ethers.parseEther(amount.toString());
+    console.log("Amount in Wei:", amountInWei.toString());
     
+    console.log("📤 Sending transaction to blockchain...");
     const tx = await contractWithSigner.donate(campaignId, { value: amountInWei });
+    console.log("✅ Transaction sent! Hash:", tx.hash);
+    console.log("⏳ Waiting for confirmation...");
+    
     const receipt = await tx.wait();
-    return receipt;
+    console.log("✅ Transaction confirmed! Block:", receipt.blockNumber);
+    
+    // Return receipt with hash attached for easy access
+    return {
+      ...receipt,
+      hash: tx.hash,
+      transactionHash: tx.hash
+    };
   } catch (error) {
-    console.error("Error donating:", error);
+    console.error("❌ Error donating:", error);
+    console.error("Error message:", error.message);
+    console.error("Error code:", error.code);
     throw error;
   }
 };
