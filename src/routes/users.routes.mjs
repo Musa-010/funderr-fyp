@@ -80,6 +80,16 @@ router.put('/:id', authenticate, async (req, res) => {
       updatedAt: new Date()
     };
     
+    // If updating organization details for campaign_creator, set approval status to pending
+    if (req.user.role === 'campaign_creator' && 
+        (otherFields.organizationName || otherFields.organizationDescription || 
+         otherFields.organizationLicenseNumber || otherFields.organizationCertificateUrl)) {
+      updateData.approvalStatus = 'pending';
+      updateData.approvedBy = null;
+      updateData.approvalDate = null;
+      updateData.rejectionReason = null;
+    }
+    
     // Update user in database
     const updatedUser = await User.findByIdAndUpdate(
       req.params.id,
@@ -183,6 +193,99 @@ router.put('/:id/role', authenticate, async (req, res) => {
     res.status(200).json(updatedUser);
   } catch (error) {
     console.error('Update user role error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Get pending approvals (Admin only)
+router.get('/approvals/pending', authenticate, async (req, res) => {
+  try {
+    // Check if user is admin
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin access required.' });
+    }
+    
+    // Get all users with pending approval status
+    const pendingUsers = await User.find({ 
+      approvalStatus: 'pending',
+      role: 'campaign_creator'
+    }).select('-password').sort({ createdAt: -1 });
+    
+    res.status(200).json(pendingUsers);
+  } catch (error) {
+    console.error('Get pending approvals error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Approve user (Admin only)
+router.put('/:id/approve', authenticate, async (req, res) => {
+  try {
+    // Check if user is admin
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin access required.' });
+    }
+    
+    // Update user approval status
+    const updatedUser = await User.findByIdAndUpdate(
+      req.params.id,
+      { 
+        approvalStatus: 'approved',
+        approvedBy: req.user._id,
+        approvalDate: new Date(),
+        rejectionReason: null,
+        updatedAt: new Date()
+      },
+      { new: true }
+    ).select('-password');
+    
+    if (!updatedUser) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
+    res.status(200).json({ 
+      message: 'User approved successfully',
+      user: updatedUser 
+    });
+  } catch (error) {
+    console.error('Approve user error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Reject user (Admin only)
+router.put('/:id/reject', authenticate, async (req, res) => {
+  try {
+    // Check if user is admin
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin access required.' });
+    }
+    
+    const { reason } = req.body;
+    
+    // Update user approval status
+    const updatedUser = await User.findByIdAndUpdate(
+      req.params.id,
+      { 
+        approvalStatus: 'rejected',
+        approvedBy: req.user._id,
+        approvalDate: new Date(),
+        rejectionReason: reason || 'No reason provided',
+        updatedAt: new Date()
+      },
+      { new: true }
+    ).select('-password');
+    
+    if (!updatedUser) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
+    res.status(200).json({ 
+      message: 'User rejected successfully',
+      user: updatedUser 
+    });
+  } catch (error) {
+    console.error('Reject user error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });

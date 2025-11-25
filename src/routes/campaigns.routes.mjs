@@ -47,6 +47,21 @@ router.post('/', authenticate, async (req, res) => {
       });
     }
     
+    // Check if campaign creator is approved
+    if (req.user.role === 'campaign_creator' && req.user.approvalStatus !== 'approved') {
+      if (req.user.approvalStatus === 'pending') {
+        return res.status(403).json({ 
+          message: 'Your profile is awaiting admin approval. You cannot create campaigns until approved.',
+          code: 'APPROVAL_PENDING'
+        });
+      } else if (req.user.approvalStatus === 'rejected') {
+        return res.status(403).json({ 
+          message: `Your profile was rejected: ${req.user.rejectionReason || 'No reason provided'}. Please contact support.`,
+          code: 'APPROVAL_REJECTED'
+        });
+      }
+    }
+    
     const { title, description, goal, category, imageKey } = req.body;
     const campaign = new Campaign({
       title,

@@ -48,6 +48,34 @@ const UserSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  organizationLicenseNumber: {
+    type: String,
+    trim: true
+  },
+  organizationCertificateUrl: {
+    type: String,
+    trim: true
+  },
+  // Approval workflow fields
+  approvalStatus: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: function() {
+      // Default to 'pending' for campaign_creator, null for others
+      return this.role === 'campaign_creator' ? 'pending' : 'approved';
+    }
+  },
+  approvedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  },
+  approvalDate: {
+    type: Date
+  },
+  rejectionReason: {
+    type: String,
+    trim: true
+  },
   createdAt: {
     type: Date,
     default: Date.now

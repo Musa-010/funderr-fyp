@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../services/ApiService';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Animated, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Animated, Alert, Image } from 'react-native';
 import { Modal, TextInput } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
@@ -18,10 +18,16 @@ export default function AdminPortalScreen({ navigation }) {
   const [campaigns, setCampaigns] = useState([]);
   const [allCampaigns, setAllCampaigns] = useState([]);
   const [users, setUsers] = useState([]);
+  const [pendingUsers, setPendingUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState('pending-campaigns');
   const [role, setRole] = useState(null);
   const [accessDenied, setAccessDenied] = useState(false);
+  const [rejectUserId, setRejectUserId] = useState(null);
+  const [rejectUserReason, setRejectUserReason] = useState('');
+  const [showRejectUserModal, setShowRejectUserModal] = useState(false);
+  const [selectedCertificate, setSelectedCertificate] = useState(null);
+  const [showCertificateModal, setShowCertificateModal] = useState(false);
 
   // Animation values
   const fadeAnim = useState(new Animated.Value(0))[0];
@@ -62,6 +68,9 @@ export default function AdminPortalScreen({ navigation }) {
         
         const allUsers = await ApiService.getAllUsers();
         setUsers(allUsers);
+        
+        const pendingUserApprovals = await ApiService.getPendingApprovals();
+        setPendingUsers(pendingUserApprovals);
       } catch (error) {
         console.error('Error fetching data:', error);
       } finally {
@@ -190,6 +199,55 @@ export default function AdminPortalScreen({ navigation }) {
     }
   };
 
+  const handleApproveUser = async (userId) => {
+    setLoading(true);
+    try {
+      await ApiService.approveUser(userId);
+      const pendingUserApprovals = await ApiService.getPendingApprovals();
+      setPendingUsers(pendingUserApprovals);
+      Alert.alert('Success', 'User approved successfully');
+    } catch (error) {
+      console.error('Approve user error:', error);
+      Alert.alert('Error', 'Failed to approve user');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRejectUser = (userId) => {
+    setRejectUserId(userId);
+    setShowRejectUserModal(true);
+  };
+
+  const submitRejectUser = async () => {
+    if (!rejectUserId) return;
+    setLoading(true);
+    try {
+      await ApiService.rejectUser(rejectUserId, rejectUserReason || 'Not approved by admin');
+      setShowRejectUserModal(false);
+      setRejectUserReason('');
+      setRejectUserId(null);
+      const pendingUserApprovals = await ApiService.getPendingApprovals();
+      setPendingUsers(pendingUserApprovals);
+      Alert.alert('Success', 'User rejected');
+    } catch (error) {
+      console.error('Reject user error:', error);
+      Alert.alert('Error', 'Failed to reject user');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleViewCertificate = (certificateUrl) => {
+    setSelectedCertificate(certificateUrl);
+    setShowCertificateModal(true);
+  };
+
+  const handleDownloadCertificate = (certificateUrl) => {
+    // Open in new tab for download
+    window.open(certificateUrl, '_blank');
+  };
+
   if (accessDenied) {
     return (
       <LinearGradient colors={["#14b8a6", "#2563eb"]} style={styles.background}>
@@ -277,6 +335,21 @@ export default function AdminPortalScreen({ navigation }) {
                   )}
                   <MaterialIcons name="people" size={20} color="#fff" style={styles.tabIcon} />
                   <Text style={styles.tabText}>Users</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  onPress={() => setTab('user-approvals')} 
+                  style={[styles.tab, tab === 'user-approvals' && styles.activeTab]}
+                  activeOpacity={0.7}
+                >
+                  {tab === 'user-approvals' && (
+                    <LinearGradient
+                      colors={['#8b5cf6', '#ec4899']}
+                      style={styles.activeTabGradient}
+                    />
+                  )}
+                  <Ionicons name="checkmark-done" size={20} color="#fff" style={styles.tabIcon} />
+                  <Text style={styles.tabText}>Approvals</Text>
                 </TouchableOpacity>
               </LinearGradient>
             </View>
@@ -465,7 +538,7 @@ export default function AdminPortalScreen({ navigation }) {
                   </LinearGradient>
                 ))}
               </View>
-            ) : (
+            ) : tab === 'users' ? (
               <View style={styles.section}>
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>All Users</Text>
@@ -535,7 +608,117 @@ export default function AdminPortalScreen({ navigation }) {
                   </LinearGradient>
                 ))}
               </View>
-            )}
+            ) : tab === 'user-approvals' ? (
+              <View style={styles.section}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Pending User Approvals</Text>
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{pendingUsers.length}</Text>
+                  </View>
+                </View>
+                {pendingUsers.length === 0 && (
+                  <View style={styles.emptyState}>
+                    <Ionicons name="checkmark-done-circle" size={64} color="rgba(255,255,255,0.6)" />
+                    <Text style={styles.emptyText}>No pending approvals</Text>
+                  </View>
+                )}
+                {pendingUsers.map(u => (
+                  <LinearGradient
+                    key={u._id}
+                    colors={['rgba(255,255,255,0.95)', 'rgba(255,255,255,0.85)']}
+                    style={styles.card}
+                  >
+                    <View style={styles.cardHeader}>
+                      <Text style={styles.cardTitle}>{u.name || u.username}</Text>
+                      <View style={[styles.statusBadge, styles.statusPending]}>
+                        <Text style={styles.statusBadgeText}>Pending</Text>
+                      </View>
+                    </View>
+                    <View style={styles.cardContent}>
+                      <View style={styles.infoRow}>
+                        <Ionicons name="mail" size={16} color="#2563eb" />
+                        <Text style={styles.infoText}>Email: {u.email}</Text>
+                      </View>
+                      <View style={styles.infoRow}>
+                        <Ionicons name="shield" size={16} color="#8b5cf6" />
+                        <Text style={styles.infoText}>Role: {u.role}</Text>
+                      </View>
+                      {u.organizationName && (
+                        <View style={styles.infoRow}>
+                          <Ionicons name="business" size={16} color="#10b981" />
+                          <Text style={styles.infoText}>Organization: {u.organizationName}</Text>
+                        </View>
+                      )}
+                      {u.organizationLicenseNumber && (
+                        <View style={styles.infoRow}>
+                          <Ionicons name="document-text" size={16} color="#f59e0b" />
+                          <Text style={styles.infoText}>License: {u.organizationLicenseNumber}</Text>
+                        </View>
+                      )}
+                      {u.organizationDescription && (
+                        <View style={styles.descriptionBox}>
+                          <Text style={styles.descriptionLabel}>Description:</Text>
+                          <Text style={styles.descriptionText}>{u.organizationDescription}</Text>
+                        </View>
+                      )}
+                      {u.organizationCertificateUrl && (
+                        <View style={styles.certificateSection}>
+                          <Text style={styles.certificateLabel}>Organization Certificate:</Text>
+                          <TouchableOpacity 
+                            onPress={() => handleViewCertificate(u.organizationCertificateUrl)}
+                            activeOpacity={0.8}
+                          >
+                            <Image 
+                              source={{ uri: u.organizationCertificateUrl }} 
+                              style={styles.certificateImage}
+                              resizeMode="contain"
+                            />
+                            <View style={styles.certificateOverlay}>
+                              <Ionicons name="expand" size={24} color="#fff" />
+                              <Text style={styles.certificateOverlayText}>Tap to enlarge</Text>
+                            </View>
+                          </TouchableOpacity>
+                          <TouchableOpacity 
+                            onPress={() => handleDownloadCertificate(u.organizationCertificateUrl)}
+                            style={styles.downloadButton}
+                            activeOpacity={0.8}
+                          >
+                            <Ionicons name="download" size={16} color="#2563eb" />
+                            <Text style={styles.downloadButtonText}>Download Certificate</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                    <View style={styles.cardActions}>
+                      <TouchableOpacity 
+                        onPress={() => handleApproveUser(u._id)}
+                        activeOpacity={0.8}
+                      >
+                        <LinearGradient
+                          colors={['#10b981', '#059669']}
+                          style={styles.actionBtn}
+                        >
+                          <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                          <Text style={styles.actionBtnText}>Approve</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                      <TouchableOpacity 
+                        onPress={() => handleRejectUser(u._id)}
+                        activeOpacity={0.8}
+                      >
+                        <LinearGradient
+                          colors={['#ef4444', '#dc2626']}
+                          style={styles.actionBtn}
+                        >
+                          <Ionicons name="close-circle" size={18} color="#fff" />
+                          <Text style={styles.actionBtnText}>Reject</Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </View>
+                  </LinearGradient>
+                ))}
+              </View>
+            ) : null}
           </Animated.View>
         </ScrollView>
       </LinearGradient>
@@ -677,6 +860,110 @@ export default function AdminPortalScreen({ navigation }) {
               </TouchableOpacity>
             </View>
           </LinearGradient>
+        </View>
+      </Modal>
+
+      {/* Reject User Modal */}
+      <Modal
+        visible={showRejectUserModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowRejectUserModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <LinearGradient
+            colors={['rgba(255,255,255,0.98)', 'rgba(255,255,255,0.95)']}
+            style={styles.modalContent}
+          >
+            <View style={styles.modalHeader}>
+              <Ionicons name="warning" size={32} color="#ef4444" />
+              <Text style={styles.modalTitle}>User Rejection Reason</Text>
+            </View>
+            <TextInput
+              value={rejectUserReason}
+              onChangeText={setRejectUserReason}
+              placeholder="Enter reason for rejecting this user..."
+              style={styles.modalInput}
+              multiline
+              numberOfLines={4}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity 
+                onPress={() => setShowRejectUserModal(false)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.modalCancelBtn}>
+                  <Text style={styles.modalCancelText}>Cancel</Text>
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                onPress={submitRejectUser}
+                activeOpacity={0.8}
+              >
+                <LinearGradient
+                  colors={['#ef4444', '#dc2626']}
+                  style={styles.modalSubmitBtn}
+                >
+                  <Text style={styles.modalSubmitText}>Submit</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </LinearGradient>
+        </View>
+      </Modal>
+
+      {/* Certificate Viewer Modal */}
+      <Modal
+        visible={showCertificateModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowCertificateModal(false)}
+      >
+        <View style={styles.certificateModalOverlay}>
+          <TouchableOpacity 
+            style={styles.certificateModalCloseArea}
+            activeOpacity={1}
+            onPress={() => setShowCertificateModal(false)}
+          >
+            <View style={styles.certificateModalHeader}>
+              <Text style={styles.certificateModalTitle}>Organization Certificate</Text>
+              <TouchableOpacity 
+                onPress={() => setShowCertificateModal(false)}
+                style={styles.certificateModalCloseButton}
+              >
+                <Ionicons name="close-circle" size={32} color="#fff" />
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+          <View style={styles.certificateModalContent}>
+            <ScrollView 
+              contentContainerStyle={styles.certificateScrollContent}
+              maximumZoomScale={3}
+              minimumZoomScale={1}
+            >
+              {selectedCertificate && (
+                <Image 
+                  source={{ uri: selectedCertificate }} 
+                  style={styles.certificateModalImage}
+                  resizeMode="contain"
+                />
+              )}
+            </ScrollView>
+            <View style={styles.certificateModalActions}>
+              <TouchableOpacity 
+                onPress={() => handleDownloadCertificate(selectedCertificate)}
+                activeOpacity={0.8}
+              >
+                <LinearGradient
+                  colors={['#2563eb', '#1e40af']}
+                  style={styles.certificateModalButton}
+                >
+                  <Ionicons name="download" size={20} color="#fff" />
+                  <Text style={styles.certificateModalButtonText}>Download</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
       </Modal>
     </View>
@@ -1033,5 +1320,149 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#fff',
+  },
+  descriptionBox: {
+    marginTop: 8,
+    padding: 12,
+    backgroundColor: '#f3f4f6',
+    borderRadius: 8,
+  },
+  descriptionLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#4b5563',
+    marginBottom: 4,
+  },
+  descriptionText: {
+    fontSize: 14,
+    color: '#374151',
+    lineHeight: 20,
+  },
+  certificateSection: {
+    marginTop: 12,
+    padding: 12,
+    backgroundColor: '#f9fafb',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  certificateLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#374151',
+    marginBottom: 8,
+  },
+  certificateImage: {
+    width: '100%',
+    height: 200,
+    borderRadius: 8,
+    backgroundColor: '#e5e7eb',
+  },
+  certificateOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+    opacity: 0,
+  },
+  certificateOverlayText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  downloadButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    backgroundColor: '#eff6ff',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  downloadButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#2563eb',
+    marginLeft: 6,
+  },
+  certificateModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.95)',
+  },
+  certificateModalCloseArea: {
+    paddingTop: 20,
+    paddingHorizontal: 20,
+  },
+  certificateModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  certificateModalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  certificateModalCloseButton: {
+    padding: 4,
+  },
+  certificateModalContent: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  certificateScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  certificateModalImage: {
+    width: '100%',
+    height: 600,
+    maxWidth: 800,
+  },
+  certificateModalActions: {
+    paddingHorizontal: 20,
+    paddingVertical: 20,
+    alignItems: 'center',
+  },
+  certificateModalButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 32,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  certificateModalButtonText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#fff',
+    marginLeft: 8,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 48,
+  },
+  emptyText: {
+    fontSize: 16,
+    color: 'rgba(255,255,255,0.8)',
+    marginTop: 12,
+    fontWeight: '600',
   },
 });
