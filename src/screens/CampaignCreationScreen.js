@@ -57,36 +57,51 @@ const CampaignCreationScreen = ({ navigation }) => {
     setMessage('');
     setMessageType('');
 
-    // Validate input fields
-    if (!title.trim()) {
-      setMessage('Please enter a campaign title');
-      setMessageType('error');
-      return;
-    }
-
-    if (!description.trim()) {
-      setMessage('Please enter a campaign description');
-      setMessageType('error');
-      return;
-    }
-
-    if (!fundingGoal || isNaN(parseFloat(fundingGoal)) || parseFloat(fundingGoal) <= 0) {
-      setMessage('Please enter a valid funding goal amount');
-      setMessageType('error');
-      return;
-    }
-
-    if (!category.trim()) {
-      setMessage('Please select a category');
-      setMessageType('error');
-      return;
-    }
-
-    setMessage('Creating your campaign...');
-    setMessageType('info');
-    setIsSubmitting(true);
-
     try {
+      // Check user approval status first
+      const userProfile = await ApiService.getUserProfile();
+      
+      if (userProfile.role === 'campaign_creator' && userProfile.approvalStatus !== 'approved') {
+        if (userProfile.approvalStatus === 'pending') {
+          setMessage('Your profile is awaiting admin approval. You cannot create campaigns until approved.');
+          setMessageType('error');
+          return;
+        } else if (userProfile.approvalStatus === 'rejected') {
+          setMessage(`Your profile was rejected: ${userProfile.rejectionReason || 'No reason provided'}. Please contact support.`);
+          setMessageType('error');
+          return;
+        }
+      }
+
+      // Validate input fields
+      if (!title.trim()) {
+        setMessage('Please enter a campaign title');
+        setMessageType('error');
+        return;
+      }
+
+      if (!description.trim()) {
+        setMessage('Please enter a campaign description');
+        setMessageType('error');
+        return;
+      }
+
+      if (!fundingGoal || isNaN(parseFloat(fundingGoal)) || parseFloat(fundingGoal) <= 0) {
+        setMessage('Please enter a valid funding goal amount');
+        setMessageType('error');
+        return;
+      }
+
+      if (!category.trim()) {
+        setMessage('Please select a category');
+        setMessageType('error');
+        return;
+      }
+
+      setMessage('Creating your campaign...');
+      setMessageType('info');
+      setIsSubmitting(true);
+
       const campaignData = {
         title,
         description,

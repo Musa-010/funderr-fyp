@@ -10,20 +10,27 @@ import {
   StatusBar,
   ActivityIndicator,
   ScrollView,
-  Dimensions
+  Dimensions,
+  Image,
+  Alert
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Animatable from 'react-native-animatable';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 
 const { width, height } = Dimensions.get('window');
 
 const CampaignProfileCreationScreen = ({ navigation }) => {
   const [organization, setOrganization] = useState("");
   const [description, setDescription] = useState("");
+  const [licenseNumber, setLicenseNumber] = useState("");
+  const [certificate, setCertificate] = useState(null);
+  const [certificateUrl, setCertificateUrl] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState(''); // 'success' or 'error'
   const [focusedField, setFocusedField] = useState('');
@@ -60,14 +67,117 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
     });
   }, [navigation]);
 
+  const pickImage = async () => {
+    try {
+      // Request permission
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Denied', 'Sorry, we need camera roll permissions to upload certificates.');
+        return;
+      }
+
+      // Launch image picker - supports images on all platforms
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false, // Disable editing to support more file types
+        quality: 0.9,
+      });
+
+      if (!result.canceled) {
+        setCertificate(result.assets[0]);
+        setMessage('Certificate selected. Click "Create Profile" to upload.');
+        setMessageType('info');
+      }
+    } catch (error) {
+      console.error('Error picking image:', error);
+      Alert.alert('Error', 'Failed to pick file. Please try again.');
+    }
+  };
+
+  const uploadCertificate = async () => {
+    if (!certificate) return null;
+
+    setIsUploading(true);
+    try {
+      const { ApiService } = require('../services/ApiService');
+      
+      // Create FormData
+      const formData = new FormData();
+      
+      // Handle data URI (base64 encoded image from web)
+      if (certificate.uri.startsWith('data:')) {
+        // Extract mime type and base64 data
+        const [mimeTypePart, base64Data] = certificate.uri.split(',');
+        const mimeType = mimeTypePart.match(/:(.*?);/)[1];
+        
+        // Convert base64 to blob
+        const byteString = atob(base64Data);
+        const arrayBuffer = new ArrayBuffer(byteString.length);
+        const uint8Array = new Uint8Array(arrayBuffer);
+        for (let i = 0; i < byteString.length; i++) {
+          uint8Array[i] = byteString.charCodeAt(i);
+        }
+        const blob = new Blob([uint8Array], { type: mimeType });
+        
+        // Get file extension from mime type
+        const extension = mimeType.split('/')[1];
+        const fileName = `certificate.${extension}`;
+        
+        formData.append('certificate', blob, fileName);
+        console.log('Uploading certificate (data URI):', fileName, mimeType, 'size:', blob.size);
+      } 
+      // Handle blob URL (from web file input)
+      else if (certificate.uri.startsWith('blob:') || certificate.uri.startsWith('http')) {
+        const response = await fetch(certificate.uri);
+        const blob = await response.blob();
+        const fileName = `certificate.${blob.type.split('/')[1]}`;
+        formData.append('certificate', blob, fileName);
+        console.log('Uploading certificate (blob):', fileName, blob.type, 'size:', blob.size);
+      } 
+      // Handle native file URI
+      else {
+        const uriParts = certificate.uri.split('.');
+        const fileExtension = uriParts[uriParts.length - 1].toLowerCase();
+        const mimeTypes = {
+          'jpg': 'image/jpeg',
+          'jpeg': 'image/jpeg',
+          'png': 'image/png',
+          'gif': 'image/gif',
+          'webp': 'image/webp',
+          'pdf': 'application/pdf'
+        };
+        const mimeType = mimeTypes[fileExtension] || 'image/jpeg';
+        const fileName = `certificate.${fileExtension}`;
+        
+        formData.append('certificate', {
+          uri: certificate.uri,
+          type: mimeType,
+          name: fileName,
+        });
+        console.log('Uploading certificate (native):', fileName, mimeType);
+      }
+
+      // Upload to backend
+      const response = await ApiService.uploadCertificate(formData);
+      return response.url;
+    } catch (error) {
+      console.error('Certificate upload error:', error);
+      console.error('Error details:', error.response?.data);
+      console.error('File info:', certificate);
+      throw new Error(error.response?.data?.message || 'Failed to upload certificate');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   const handleSubmit = async () => {
     // Clear previous messages
     setMessage('');
     setMessageType('');
     
     // Validation
-    if (!organization || !description) {
-      setMessage('Please fill in all fields.');
+    if (!organization || !description || !licenseNumber || !certificate) {
+      setMessage('Please fill in all fields and upload your organization certificate.');
       setMessageType('error');
       return;
     }
@@ -86,17 +196,31 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
         setIsLoading(false);
         return;
       }
+
+      // Upload certificate first
+      setMessage('Uploading certificate...');
+      const uploadedCertificateUrl = await uploadCertificate();
+      
+      if (!uploadedCertificateUrl) {
+        throw new Error('Certificate upload failed');
+      }
+
       // Save profile to backend
+      setMessage('Saving profile...');
       const { ApiService } = require('../services/ApiService');
       await ApiService.updateUserProfile({
         role: 'campaign_creator',
         organization,
         description,
+        organizationLicenseNumber: licenseNumber,
+        organizationCertificateUrl: uploadedCertificateUrl,
         email
       });
+      
       await AsyncStorage.setItem('profileComplete', 'true');
-      setMessage('Your campaign creator profile has been created successfully!');
+      setMessage('Profile created successfully! Awaiting admin approval to create campaigns.');
       setMessageType('success');
+      
       setTimeout(() => {
         navigation.reset({
           index: 0,
@@ -105,7 +229,7 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
       }, 2000);
     } catch (error) {
       console.error('Profile creation error:', error);
-      setMessage('Failed to create your profile. Please try again.');
+      setMessage(error.message || 'Failed to create your profile. Please try again.');
       setMessageType('error');
     } finally {
       setIsLoading(false);
@@ -228,6 +352,95 @@ const CampaignProfileCreationScreen = ({ navigation }) => {
                     onFocus={() => setFocusedField('description')}
                     onBlur={() => setFocusedField('')}
                   />
+                </Animatable.View>
+
+                {/* License Number Input */}
+                <Animatable.View
+                  style={[
+                    styles.inputContainer,
+                    focusedField === 'license' && styles.inputFocused
+                  ]}
+                  animation={focusedField === 'license' ? 'pulse' : undefined}
+                  duration={1000}
+                >
+                  <MaterialIcons 
+                    name="assignment" 
+                    size={20} 
+                    color={focusedField === 'license' ? '#2563eb' : '#64748b'} 
+                    style={styles.inputIcon} 
+                  />
+                  <TextInput
+                    style={styles.textInput}
+                    placeholder="Organization License Number *"
+                    placeholderTextColor="#94a3b8"
+                    value={licenseNumber}
+                    onChangeText={setLicenseNumber}
+                    onFocus={() => setFocusedField('license')}
+                    onBlur={() => setFocusedField('')}
+                  />
+                </Animatable.View>
+
+                {/* Certificate Upload */}
+                <Animatable.View
+                  style={styles.uploadSection}
+                  animation="fadeInUp"
+                  duration={800}
+                  delay={400}
+                >
+                  <Text style={styles.uploadLabel}>
+                    Organization Certificate *
+                  </Text>
+                  
+                  <TouchableOpacity
+                    style={[styles.uploadButton, certificate && styles.uploadButtonActive]}
+                    onPress={pickImage}
+                    disabled={isUploading}
+                  >
+                    <LinearGradient
+                      colors={certificate ? ['#10b981', '#16a34a'] : ['#475569', '#64748b']}
+                      style={styles.uploadButtonGradient}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                    >
+                      {isUploading ? (
+                        <ActivityIndicator size="small" color="#ffffff" />
+                      ) : (
+                        <>
+                          <MaterialIcons 
+                            name={certificate ? "check-circle" : "cloud-upload"} 
+                            size={24} 
+                            color="white" 
+                          />
+                          <Text style={styles.uploadButtonText}>
+                            {certificate ? "Certificate Selected" : "Upload Certificate"}
+                          </Text>
+                        </>
+                      )}
+                    </LinearGradient>
+                  </TouchableOpacity>
+
+                  {certificate && (
+                    <View style={styles.previewContainer}>
+                      <Image 
+                        source={{ uri: certificate.uri }} 
+                        style={styles.certificatePreview}
+                        resizeMode="cover"
+                      />
+                      <TouchableOpacity
+                        style={styles.removeButton}
+                        onPress={() => {
+                          setCertificate(null);
+                          setMessage('');
+                        }}
+                      >
+                        <MaterialIcons name="close" size={20} color="white" />
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                  
+                  <Text style={styles.uploadHint}>
+                    Upload a valid business/organization certificate (JPG, PNG, GIF, WEBP, or PDF - Max 10MB)
+                  </Text>
                 </Animatable.View>
 
                 {/* Message Display */}
@@ -447,6 +660,69 @@ const styles = StyleSheet.create({
     minHeight: 100,
     textAlignVertical: 'top',
     paddingTop: 16,
+  },
+  // Upload Section Styles
+  uploadSection: {
+    marginBottom: 20,
+  },
+  uploadLabel: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 12,
+  },
+  uploadButton: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    marginBottom: 12,
+  },
+  uploadButtonActive: {
+    shadowColor: '#10b981',
+    shadowOpacity: 0.3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  uploadButtonGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    gap: 12,
+  },
+  uploadButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  uploadHint: {
+    fontSize: 12,
+    color: '#64748b',
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  previewContainer: {
+    position: 'relative',
+    marginBottom: 12,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  certificatePreview: {
+    width: '100%',
+    height: 200,
+    borderRadius: 12,
+  },
+  removeButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(239, 68, 68, 0.9)',
+    borderRadius: 20,
+    width: 36,
+    height: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   // Message Styles
   messageContainer: {

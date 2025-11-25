@@ -261,4 +261,54 @@ export class ApiService {
       throw error;
     }
   }
+
+  // Upload certificate image
+  static async uploadCertificate(formData) {
+    try {
+      console.log('[ApiService] Uploading certificate...');
+      const response = await api.post('/upload/upload-certificate', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+      console.log('[ApiService] Upload successful:', response.data);
+      return response.data;
+    } catch (error) {
+      console.error('[ApiService] Upload certificate error:', error.response?.status, error.response?.data);
+      throw error;
+    }
+  }
+
+  // Get pending approvals (Admin only)
+  static async getPendingApprovals() {
+    try {
+      const response = await api.get('/users/approvals/pending');
+      return response.data;
+    } catch (error) {
+      console.error('Get pending approvals error:', error);
+      throw error;
+    }
+  }
+
+  // Approve user (Admin only)
+  static async approveUser(userId) {
+    try {
+      const response = await api.put(`/users/${userId}/approve`);
+      return response.data;
+    } catch (error) {
+      console.error('Approve user error:', error);
+      throw error;
+    }
+  }
+
+  // Reject user (Admin only)
+  static async rejectUser(userId, reason) {
+    try {
+      const response = await api.put(`/users/${userId}/reject`, { reason });
+      return response.data;
+    } catch (error) {
+      console.error('Reject user error:', error);
+      throw error;
+    }
+  }
 }
