@@ -10,8 +10,7 @@ import LoadingScreen from '../components/LoadingScreen';
 
 // Screens
 import HomeScreen from '../screens/HomeScreen';
-import SignInScreen from '../screens/SignInScreen';
-import SignUpScreen from '../screens/SignUpScreen';
+import AuthScreen from '../screens/AuthScreen';
 import RoleSelectionScreen from '../screens/RoleSelectionScreen';
 import DonorProfileCreationScreen from '../screens/DonorProfileCreationScreen';
 import CampaignProfileCreationScreen from '../screens/CampaignProfileCreationScreen';
@@ -19,6 +18,7 @@ import CampaignCreationScreen from '../screens/CampaignCreationScreen';
 import UserInterface from '../screens/UserInterface';
 import ForgotPasswordScreen from '../screens/ForgotPasswordScreen';
 import AdminPortalScreen from '../screens/AdminPortalScreen';
+import ExploreCampaigns from '../screens/ExploreCampaigns';
 
 // Create navigation stacks
 const Stack = createNativeStackNavigator();
@@ -40,9 +40,9 @@ const AuthNavigator = () => {
   return (
     <Stack.Navigator>
       <Stack.Screen name="Home" component={HomeScreen} options={{ headerShown: false }} />
-      <Stack.Screen name="SignIn" component={SignInScreen} options={{ headerShown: true }} />
+      <Stack.Screen name="Explore" component={ExploreCampaigns} options={{ headerShown: false }} />
+      <Stack.Screen name="Auth" component={AuthScreen} options={{ headerShown: false }} />
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ headerShown: true }} />
-      <Stack.Screen name="SignUp" component={SignUpScreen} options={{ headerShown: true }} />
       <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} options={{ headerShown: true }} />
       <Stack.Screen name="DonorProfileCreation" component={DonorProfileCreationScreen} options={{ headerShown: true }} />
       <Stack.Screen name="CampaignProfileCreation" component={CampaignProfileCreationScreen} options={{ headerShown: true }} />

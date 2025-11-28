@@ -80,6 +80,27 @@ router.post('/', authenticate, async (req, res) => {
   }
 });
 
+// Get featured campaigns (public - no auth required)
+router.get('/featured', async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit) || 6;
+    const campaigns = await Campaign.find({ status: 'approved' })
+      .sort({ dateCreated: -1 })
+      .limit(limit)
+      .select('title description goal amountRaised contributors category imageKey creatorName dateCreated duration');
+    
+    // Add computed fields
+    const campaignsWithStats = campaigns.map(campaign => ({
+      ...campaign.toObject(),
+      contributorsCount: campaign.contributors ? campaign.contributors.length : 0
+    }));
+    
+    res.status(200).json(campaignsWithStats);
+  } catch (error) {
+    res.status(500).json({ message: 'Error fetching featured campaigns', error });
+  }
+});
+
 // List campaigns (optionally filter by status)
 router.get('/', authenticate, async (req, res) => {
   try {

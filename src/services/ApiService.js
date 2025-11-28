@@ -44,6 +44,15 @@ export class ApiService {
     }
   }
 
+  static async getFeaturedCampaigns(limit = 6) {
+    try {
+      const response = await api.get('/campaigns/featured', { params: { limit } });
+      return response.data;
+    } catch (error) {
+      throw error;
+    }
+  }
+
   static async listCampaigns(status = null) {
     try {
       const params = status ? { status } : {};
