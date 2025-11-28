@@ -166,7 +166,7 @@ const SignUpScreen = ({ navigation }) => {
       
       // Navigate to sign in screen after a short delay
       setTimeout(() => {
-        navigation.navigate('SignIn');
+        navigation.navigate('Auth');
       }, 1500);
     } catch (error) {
       setIsLoading(false);
@@ -372,7 +372,7 @@ const SignUpScreen = ({ navigation }) => {
                     </TouchableOpacity>
 
                     <View style={styles.linksContainer}>
-                      <TouchableOpacity onPress={() => navigation.navigate('SignIn')}>
+                      <TouchableOpacity onPress={() => navigation.navigate('Auth')}>
                         <Text style={styles.link}>
                           Have any account? <Text style={styles.linkBold}>Sign in</Text>
                         </Text>

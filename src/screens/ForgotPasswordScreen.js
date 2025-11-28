@@ -72,7 +72,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
       await ApiService.resetPassword(email, code, newPassword);
       setMessage('Password reset successful! You can now sign in.');
       setTimeout(() => {
-        navigation.navigate('SignIn');
+        navigation.navigate('Auth');
       }, 1500);
     } catch (err) {
       setMessage('Failed to reset password. Try again.');
