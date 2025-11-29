@@ -270,17 +270,23 @@ const UserInterface = ({ navigation }) => {
   // Fetch user's campaigns when userProfile is set and has a valid id
   useEffect(() => {
     const fetchUserCampaigns = async () => {
-      console.log('Fetching user campaigns for userProfile:', userProfile);
-      if (userProfile && userProfile.id) {
+      // Try to get userId from AsyncStorage if not in userProfile
+      let userId = userProfile?.id;
+      if (!userId) {
+        userId = await AsyncStorage.getItem('userId');
+      }
+      
+      console.log('Fetching user campaigns for userId:', userId);
+      if (userId) {
         try {
-          const campaigns = await ApiService.getUserCampaigns(userProfile.id);
+          const campaigns = await ApiService.getUserCampaigns(userId);
           console.log('Fetched campaigns:', campaigns);
           setUserCampaigns(campaigns);
         } catch (error) {
           console.error('Error fetching user campaigns:', error);
         }
       } else {
-        console.warn('userProfile or userProfile.id is missing, cannot fetch campaigns');
+        console.log('No userId available yet, skipping campaign fetch');
       }
     };
     fetchUserCampaigns();
@@ -295,33 +301,40 @@ const UserInterface = ({ navigation }) => {
           const role = await AsyncStorage.getItem('userRole');
           setUserRole(role);
 
-          // If no role, force user to RoleSelection
+          // If no role, navigate to RoleSelection (which is in Auth navigator)
           if (!role) {
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'RoleSelection' }]
-            });
+            navigation.navigate('Auth', { screen: 'RoleSelection' });
             return;
           }
           // Get stored profile data
           const profileData = await AsyncStorage.getItem('userProfile');
+          const userId = await AsyncStorage.getItem('userId');
+          const userEmail = await AsyncStorage.getItem('userEmail');
+          
           if (profileData) {
             let parsedProfile = JSON.parse(profileData);
             if (!parsedProfile.id && parsedProfile._id) {
               parsedProfile.id = parsedProfile._id;
             }
+            // Ensure we have userId from AsyncStorage if not in profile
+            if (!parsedProfile.id && userId) {
+              parsedProfile.id = userId;
+            }
             setUserProfile(parsedProfile);
           } else {
-            // Check if we at least have email
-            const userEmail = await AsyncStorage.getItem('userEmail');
-            if (userEmail) {
-              setUserProfile({ email: userEmail });
+            // Create profile from available data
+            if (userEmail || userId) {
+              setUserProfile({ 
+                email: userEmail,
+                id: userId 
+              });
             }
           }
           // Fetch user's campaigns for notification
           try {
-            if (userProfile && userProfile.id) {
-              const campaigns = await ApiService.getUserCampaigns(userProfile.id);
+            const currentUserId = userId || (userProfile && userProfile.id);
+            if (currentUserId) {
+              const campaigns = await ApiService.getUserCampaigns(currentUserId);
               setUserCampaigns(campaigns);
             }
           } catch (error) {

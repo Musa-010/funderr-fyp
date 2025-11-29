@@ -217,7 +217,11 @@ const AuthScreen = ({ navigation }) => {
       const signInResponse = await AuthService.signIn(signupEmail, signupPassword);
       
       if (signInResponse.token) await AsyncStorage.setItem('userToken', signInResponse.token);
-      if (signInResponse.userId) await AsyncStorage.setItem('userId', signInResponse.userId);
+      
+      // Handle userId - it might come as 'userId' or '_id' from MongoDB
+      const userId = signInResponse.userId || signInResponse._id || signInResponse.id;
+      if (userId) await AsyncStorage.setItem('userId', String(userId));
+      
       await AsyncStorage.setItem('userEmail', signupEmail);
       await AsyncStorage.setItem('userName', signupName);
       
@@ -406,7 +410,7 @@ const AuthScreen = ({ navigation }) => {
                     <Ionicons name="person-outline" size={20} color="#6b7280" style={styles.inputIcon} />
                     <TextInput
                       style={styles.input}
-                      placeholder="John Doe"
+                      placeholder="Muhammad Ali"
                       value={signupName}
                       onChangeText={(text) => {
                         setSignupName(text);

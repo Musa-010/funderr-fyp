@@ -8,11 +8,11 @@ import { Platform } from 'react-native';
 // For real Android devices, you would need your actual machine's IP address
 const getApiUrl = () => {
   if (Platform.OS === 'android') {
-    // Android emulator needs the special 10.0.2.2 IP to reach host's localhost
-  return 'http://192.168.18.50:3001/api';
+    // Android physical device needs your computer's local IP
+    return 'http://192.168.1.10:3001/api';
   } else if (Platform.OS === 'ios') {
-    // iOS simulator can use localhost
-  return 'http://192.168.18.50:3001/api';
+    // iOS physical device needs your computer's local IP
+    return 'http://192.168.1.10:3001/api';
   } else {
     // Web or other platforms
     return 'http://localhost:3001/api';
@@ -64,7 +64,12 @@ export class AuthService {  static async signIn(email, password) {
       } else {
         await AsyncStorage.removeItem('userToken');
       }
-      await AsyncStorage.setItem('userId', response.data.userId);
+      
+      // Handle userId - it might come as 'userId' or '_id' from MongoDB
+      const userId = response.data.userId || response.data._id || response.data.id;
+      if (userId) {
+        await AsyncStorage.setItem('userId', String(userId));
+      }
       await AsyncStorage.setItem('userEmail', email);
       
       // Store that this is a returning user for next login

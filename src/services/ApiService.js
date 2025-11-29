@@ -6,7 +6,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // Base URL for API
 // Use different URL for Android emulator, physical device, and web
 export const getApiUrl = () => {
-  // Use localhost for all platforms (web, android, ios)
+  if (Platform.OS === 'android') {
+    // For Android physical device, use your computer's local IP
+    // Make sure your phone and computer are on the same WiFi network
+    return 'http://192.168.1.10:3001/api';
+  } else if (Platform.OS === 'ios') {
+    // For iOS physical device, use your computer's local IP
+    return 'http://192.168.1.10:3001/api';
+  }
+  // For web, use localhost
   return 'http://localhost:3001/api';
 };
 

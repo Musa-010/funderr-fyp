@@ -27,10 +27,10 @@ const Tab = createBottomTabNavigator();
 // Main app navigator (after authentication)
 const MainTabNavigator = () => {
   return (
-    <Stack.Navigator>
-      <Stack.Screen name="UserInterface" component={UserInterface} options={{ headerShown: true }} />
-      <Stack.Screen name="CampaignCreation" component={CampaignCreationScreen} options={{ headerShown: true }} />
-      <Stack.Screen name="AdminPortal" component={AdminPortalScreen} options={{ headerShown: true, title: 'Admin Portal' }} />
+    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+      <Stack.Screen name="UserInterface" component={UserInterface} />
+      <Stack.Screen name="CampaignCreation" component={CampaignCreationScreen} />
+      <Stack.Screen name="AdminPortal" component={AdminPortalScreen} options={{ title: 'Admin Portal' }} />
     </Stack.Navigator>
   );
 };
@@ -38,15 +38,15 @@ const MainTabNavigator = () => {
 // Authentication navigator
 const AuthNavigator = () => {
   return (
-    <Stack.Navigator>
-      <Stack.Screen name="Home" component={HomeScreen} options={{ headerShown: false }} />
-      <Stack.Screen name="Explore" component={ExploreCampaigns} options={{ headerShown: false }} />
-      <Stack.Screen name="Auth" component={AuthScreen} options={{ headerShown: false }} />
-      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ headerShown: true }} />
-      <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} options={{ headerShown: true }} />
-      <Stack.Screen name="DonorProfileCreation" component={DonorProfileCreationScreen} options={{ headerShown: true }} />
-      <Stack.Screen name="CampaignProfileCreation" component={CampaignProfileCreationScreen} options={{ headerShown: true }} />
-      <Stack.Screen name="AdminPortal" component={AdminPortalScreen} options={{ headerShown: true, title: 'Admin Portal' }} />
+    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+      <Stack.Screen name="Home" component={HomeScreen} />
+      <Stack.Screen name="Explore" component={ExploreCampaigns} />
+      <Stack.Screen name="Auth" component={AuthScreen} />
+      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+      <Stack.Screen name="RoleSelection" component={RoleSelectionScreen} />
+      <Stack.Screen name="DonorProfileCreation" component={DonorProfileCreationScreen} />
+      <Stack.Screen name="CampaignProfileCreation" component={CampaignProfileCreationScreen} />
+      <Stack.Screen name="AdminPortal" component={AdminPortalScreen} options={{ title: 'Admin Portal' }} />
     </Stack.Navigator>
   );
 };

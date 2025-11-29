@@ -1,35 +1,23 @@
 import { ethers } from "ethers";
 
-// Lazy load ABI to avoid bundler issues
-let abiPromise = null;
-const loadABI = () => {
-  if (!abiPromise) {
-    abiPromise = (async () => {
-      try {
-        // Try to import the ABI JSON
-        const abiModule = await import("../blockchain/artifacts/contracts/Funderr.sol/Funderr.json", { assert: { type: "json" } });
-        return (abiModule.default || abiModule.abi || abiModule);
-      } catch (e1) {
-        try {
-          // Fallback: try without assert
-          const abiModule = await import("../blockchain/artifacts/contracts/Funderr.sol/Funderr.json");
-          return (abiModule.default || abiModule.abi || abiModule);
-        } catch (e2) {
-          console.warn("Failed to load ABI from file, using minimal ABI", e1, e2);
-          // Minimal ABI for basic functionality
-          return [
-            "function createCampaign(string memory _title, uint256 _goal, uint256 _durationDays) external",
-            "function donate(uint256 _id) external payable",
-            "function withdraw(uint256 _id) external",
-            "function refund(uint256 _id) external",
-            "function getCampaign(uint256 _id) external view returns (address, string, uint256, uint256, uint256, bool)",
-            "function campaignCount() external view returns (uint256)"
-          ];
-        }
-      }
-    })();
+// Import ABI directly - Metro bundler compatible
+import FunderrArtifact from "../blockchain/artifacts/contracts/Funderr.sol/Funderr.json";
+
+// Get ABI from imported artifact
+const getABI = () => {
+  if (FunderrArtifact && FunderrArtifact.abi) {
+    return FunderrArtifact.abi;
   }
-  return abiPromise;
+  // Fallback minimal ABI if import fails
+  console.warn("Using minimal ABI fallback");
+  return [
+    "function createCampaign(string memory _title, uint256 _goal, uint256 _durationDays) external",
+    "function donate(uint256 _id) external payable",
+    "function withdraw(uint256 _id) external",
+    "function refund(uint256 _id) external",
+    "function getCampaign(uint256 _id) external view returns (address, string, uint256, uint256, uint256, bool)",
+    "function campaignCount() external view returns (uint256)"
+  ];
 };
 
 // Initialize provider and contract lazily to avoid errors during module load
@@ -55,9 +43,8 @@ const initializeProvider = () => {
 export const getContract = async () => {
   if (!contract) {
     const prov = initializeProvider();
-    const abiData = await loadABI();
+    const abiArray = getABI();
     try {
-      const abiArray = Array.isArray(abiData) ? abiData : (abiData.abi || abiData);
       contract = new ethers.Contract(contractAddress, abiArray, prov);
     } catch (error) {
       console.error("Failed to initialize contract:", error);
@@ -70,9 +57,8 @@ export const getContract = async () => {
 
 // Get contract instance with signer for write operations
 export const getContractWithSigner = async (signer) => {
-  const abiData = await loadABI();
+  const abiArray = getABI();
   try {
-    const abiArray = Array.isArray(abiData) ? abiData : (abiData.abi || abiData);
     return new ethers.Contract(contractAddress, abiArray, signer);
   } catch (error) {
     console.error("Failed to create contract with signer:", error);
