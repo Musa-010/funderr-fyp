@@ -5,3 +5,4 @@
 
 export { ApiService, campaignApi, userApi, authApi, uploadApi } from './ApiService';
 export { AuthService } from './AuthService';
+export { WalletService } from './WalletService';

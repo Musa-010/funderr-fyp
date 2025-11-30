@@ -23,6 +23,7 @@ import ExploreCampaignsScreen from '../screens/ExploreCampaignsScreen';
 import CampaignDetailsScreen from '../screens/CampaignDetailsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import DashboardScreen from '../screens/DashboardScreen';
+import CampaignCreationScreen from '../screens/CampaignCreationScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -97,6 +98,7 @@ const AppNavigator = () => {
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="Explore" component={ExploreCampaignsScreen} />
         <Stack.Screen name="CampaignDetails" component={CampaignDetailsScreen} />
+        <Stack.Screen name="CampaignCreation" component={CampaignCreationScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

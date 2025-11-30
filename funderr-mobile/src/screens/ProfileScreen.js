@@ -1,6 +1,7 @@
 /**
  * Mobile Profile Screen - Dynamic Version
  * Fetches real data from MongoDB database
+ * Includes MetaMask wallet integration
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -20,8 +21,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../services/ApiService';
+import { useWallet } from '../context/WalletContext';
 
 const ProfileScreen = ({ navigation }) => {
+  // Wallet context
+  const { 
+    isConnected: walletConnected, 
+    isConnecting: walletConnecting, 
+    walletAddress, 
+    balance: walletBalance,
+    connect: connectWallet,
+    disconnect: disconnectWallet,
+    formatAddress
+  } = useWallet();
+
   // User data state
   const [user, setUser] = useState(null);
   const [stats, setStats] = useState({
@@ -575,6 +588,172 @@ const ProfileScreen = ({ navigation }) => {
           )}
         </View>
 
+        {/* Quick Actions Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Quick Actions</Text>
+          
+          <TouchableOpacity 
+            style={styles.dashboardItem}
+            onPress={() => navigation.navigate('Dashboard')}
+          >
+            <View style={styles.dashboardIconContainer}>
+              <Text style={styles.dashboardIcon}>📊</Text>
+            </View>
+            <View style={styles.dashboardContent}>
+              <Text style={styles.dashboardText}>Go to Dashboard</Text>
+              <Text style={styles.dashboardSubtext}>View your stats and activity</Text>
+            </View>
+            <Text style={styles.settingsArrow}>›</Text>
+          </TouchableOpacity>
+
+          {user?.role === 'campaign_creator' && (
+            <TouchableOpacity 
+              style={styles.dashboardItem}
+              onPress={() => navigation.navigate('CampaignCreation')}
+            >
+              <View style={[styles.dashboardIconContainer, { backgroundColor: '#dbeafe' }]}>
+                <Text style={styles.dashboardIcon}>➕</Text>
+              </View>
+              <View style={styles.dashboardContent}>
+                <Text style={styles.dashboardText}>Create Campaign</Text>
+                <Text style={styles.dashboardSubtext}>Start a new fundraising campaign</Text>
+              </View>
+              <Text style={styles.settingsArrow}>›</Text>
+            </TouchableOpacity>
+          )}
+
+          <TouchableOpacity 
+            style={styles.dashboardItem}
+            onPress={() => navigation.navigate('Explore')}
+          >
+            <View style={[styles.dashboardIconContainer, { backgroundColor: '#fef3c7' }]}>
+              <Text style={styles.dashboardIcon}>🔍</Text>
+            </View>
+            <View style={styles.dashboardContent}>
+              <Text style={styles.dashboardText}>Explore Campaigns</Text>
+              <Text style={styles.dashboardSubtext}>Discover causes to support</Text>
+            </View>
+            <Text style={styles.settingsArrow}>›</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Wallet Section */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>🦊 MetaMask Wallet</Text>
+          
+          {walletConnected ? (
+            <>
+              {/* Connected State */}
+              <View style={styles.walletConnectedContainer}>
+                <View style={styles.walletStatusRow}>
+                  <View style={styles.walletConnectedBadge}>
+                    <Text style={styles.walletConnectedDot}>●</Text>
+                    <Text style={styles.walletConnectedText}>Connected</Text>
+                  </View>
+                </View>
+
+                {/* Wallet Address */}
+                <View style={styles.walletInfoCard}>
+                  <Text style={styles.walletInfoLabel}>Wallet Address</Text>
+                  <Text style={styles.walletAddress}>
+                    {formatAddress ? formatAddress(walletAddress) : walletAddress}
+                  </Text>
+                  <TouchableOpacity 
+                    style={styles.copyButton}
+                    onPress={() => {
+                      // In a real app, you'd use Clipboard API
+                      Alert.alert('Address Copied', walletAddress);
+                    }}
+                  >
+                    <Text style={styles.copyButtonText}>📋 Copy Full Address</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Balance */}
+                <View style={styles.walletBalanceCard}>
+                  <Text style={styles.walletBalanceLabel}>Balance</Text>
+                  <Text style={styles.walletBalanceValue}>
+                    Ξ {walletBalance ? parseFloat(walletBalance).toFixed(4) : '0.0000'}
+                  </Text>
+                  <Text style={styles.walletBalanceSubtext}>ETH (Ethereum)</Text>
+                </View>
+
+                {/* Disconnect Button */}
+                <TouchableOpacity 
+                  style={styles.disconnectButton}
+                  onPress={() => {
+                    Alert.alert(
+                      'Disconnect Wallet',
+                      'Are you sure you want to disconnect your MetaMask wallet?',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { 
+                          text: 'Disconnect', 
+                          style: 'destructive',
+                          onPress: disconnectWallet 
+                        },
+                      ]
+                    );
+                  }}
+                >
+                  <Text style={styles.disconnectButtonText}>Disconnect Wallet</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : (
+            <>
+              {/* Not Connected State */}
+              <View style={styles.walletNotConnectedContainer}>
+                <View style={styles.walletIconContainer}>
+                  <Text style={styles.walletBigIcon}>🦊</Text>
+                </View>
+                <Text style={styles.walletTitle}>Connect Your Wallet</Text>
+                <Text style={styles.walletDescription}>
+                  Connect your MetaMask wallet to donate to campaigns, track transactions, 
+                  and manage your ETH securely on the Ethereum blockchain.
+                </Text>
+
+                {/* Features */}
+                <View style={styles.walletFeatures}>
+                  <View style={styles.walletFeatureItem}>
+                    <Text style={styles.walletFeatureIcon}>🔒</Text>
+                    <Text style={styles.walletFeatureText}>Secure & Private</Text>
+                  </View>
+                  <View style={styles.walletFeatureItem}>
+                    <Text style={styles.walletFeatureIcon}>⚡</Text>
+                    <Text style={styles.walletFeatureText}>Fast Transactions</Text>
+                  </View>
+                  <View style={styles.walletFeatureItem}>
+                    <Text style={styles.walletFeatureIcon}>📊</Text>
+                    <Text style={styles.walletFeatureText}>Track Donations</Text>
+                  </View>
+                </View>
+
+                {/* Connect Button */}
+                <TouchableOpacity 
+                  style={[styles.connectWalletButton, walletConnecting && styles.buttonDisabled]}
+                  onPress={connectWallet}
+                  disabled={walletConnecting}
+                >
+                  {walletConnecting ? (
+                    <View style={styles.connectingRow}>
+                      <ActivityIndicator color="#ffffff" size="small" />
+                      <Text style={styles.connectWalletButtonText}>  Connecting...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.connectWalletButtonText}>🦊 Connect MetaMask</Text>
+                  )}
+                </TouchableOpacity>
+
+                <Text style={styles.walletNote}>
+                  Don't have MetaMask?{' '}
+                  <Text style={styles.walletNoteLink}>Download here</Text>
+                </Text>
+              </View>
+            </>
+          )}
+        </View>
+
         {/* Settings Section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Settings</Text>
@@ -938,6 +1117,38 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: '#9ca3af',
   },
+  dashboardItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f3f4f6',
+  },
+  dashboardIconContainer: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#d1fae5',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  dashboardIcon: {
+    fontSize: 20,
+  },
+  dashboardContent: {
+    flex: 1,
+  },
+  dashboardText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1f2937',
+    marginBottom: 2,
+  },
+  dashboardSubtext: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
   logoutButton: {
     marginHorizontal: 16,
     marginTop: 24,
@@ -956,6 +1167,179 @@ const styles = StyleSheet.create({
     color: '#9ca3af',
     fontSize: 12,
     marginTop: 16,
+  },
+  // Wallet Styles
+  walletConnectedContainer: {
+    marginTop: 4,
+  },
+  walletStatusRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    marginBottom: 16,
+  },
+  walletConnectedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#d1fae5',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  walletConnectedDot: {
+    color: '#10b981',
+    fontSize: 10,
+    marginRight: 6,
+  },
+  walletConnectedText: {
+    color: '#10b981',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  walletInfoCard: {
+    backgroundColor: '#f9fafb',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+  },
+  walletInfoLabel: {
+    fontSize: 12,
+    color: '#6b7280',
+    fontWeight: '500',
+    marginBottom: 8,
+  },
+  walletAddress: {
+    fontSize: 15,
+    fontFamily: 'monospace',
+    color: '#1f2937',
+    letterSpacing: 0.5,
+    marginBottom: 12,
+  },
+  copyButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#e5e7eb',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  copyButtonText: {
+    fontSize: 13,
+    color: '#4b5563',
+    fontWeight: '500',
+  },
+  walletBalanceCard: {
+    backgroundColor: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    backgroundColor: '#14b8a6',
+    alignItems: 'center',
+  },
+  walletBalanceLabel: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.8)',
+    fontWeight: '500',
+    marginBottom: 4,
+  },
+  walletBalanceValue: {
+    fontSize: 32,
+    fontWeight: '700',
+    color: '#ffffff',
+    marginBottom: 4,
+  },
+  walletBalanceSubtext: {
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.7)',
+  },
+  disconnectButton: {
+    backgroundColor: '#fee2e2',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  disconnectButtonText: {
+    color: '#ef4444',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  walletNotConnectedContainer: {
+    alignItems: 'center',
+    paddingVertical: 16,
+  },
+  walletIconContainer: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#fef3c7',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  walletBigIcon: {
+    fontSize: 40,
+  },
+  walletTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 8,
+  },
+  walletDescription: {
+    fontSize: 14,
+    color: '#6b7280',
+    textAlign: 'center',
+    lineHeight: 22,
+    paddingHorizontal: 16,
+    marginBottom: 20,
+  },
+  walletFeatures: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    width: '100%',
+    marginBottom: 24,
+  },
+  walletFeatureItem: {
+    alignItems: 'center',
+  },
+  walletFeatureIcon: {
+    fontSize: 24,
+    marginBottom: 6,
+  },
+  walletFeatureText: {
+    fontSize: 12,
+    color: '#6b7280',
+    fontWeight: '500',
+  },
+  connectWalletButton: {
+    backgroundColor: '#f6851b',
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 32,
+    width: '100%',
+    alignItems: 'center',
+    shadowColor: '#f6851b',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  connectWalletButtonText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  connectingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  walletNote: {
+    fontSize: 13,
+    color: '#9ca3af',
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  walletNoteLink: {
+    color: '#f6851b',
+    fontWeight: '600',
   },
 });
 

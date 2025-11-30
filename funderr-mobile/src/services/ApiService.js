@@ -111,6 +111,10 @@ export const campaignApi = {
     const response = await apiClient.get(`/campaigns/user/${userId}`);
     return response.data;
   },
+  recordDonation: async (donationData) => {
+    const response = await apiClient.post('/campaigns/donate', donationData);
+    return response.data;
+  },
 };
 
 // User API
@@ -175,6 +179,7 @@ export const ApiService = {
   listCampaigns: campaignApi.listCampaigns,
   getCampaignById: campaignApi.getCampaignById,
   getUserCampaigns: campaignApi.getUserCampaigns,
+  recordDonation: campaignApi.recordDonation,
   
   // User
   getUserProfile: userApi.getUserProfile,

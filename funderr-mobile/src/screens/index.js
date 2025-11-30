@@ -12,3 +12,4 @@ export { default as ExploreCampaignsScreen } from './ExploreCampaignsScreen';
 export { default as CampaignDetailsScreen } from './CampaignDetailsScreen';
 export { default as ProfileScreen } from './ProfileScreen';
 export { default as DashboardScreen } from './DashboardScreen';
+export { default as CampaignCreationScreen } from './CampaignCreationScreen';
