@@ -580,17 +580,46 @@ const UserInterface = ({ navigation }) => {
   const handleAddSpending = async () => {
     if (!selectedCampaign) return;
     
+    // Cross-platform alert function
+    const showAlert = (title, message) => {
+      if (Platform.OS === 'web') {
+        window.alert(`${title}\n\n${message}`);
+      } else {
+        Alert.alert(title, message, [{ text: 'OK' }]);
+      }
+    };
+    
     const amt = parseFloat(spendingAmount);
     if (!spendingDescription.trim()) {
-      Alert.alert('Error', 'Please enter a description');
+      showAlert('Error', 'Please enter a description');
       return;
     }
     if (isNaN(amt) || amt <= 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
+      showAlert('Error', 'Please enter a valid amount');
       return;
     }
     if (!spendingReceipt) {
-      Alert.alert('Error', 'Please upload a receipt');
+      showAlert('Error', 'Please upload a receipt');
+      return;
+    }
+
+    // Check if campaign has enough funds before uploading
+    const campaignRaised = selectedCampaign.raised || selectedCampaign.amountRaised || 0;
+    const availableFunds = campaignRaised - spendingsTotalSpent;
+    
+    if (campaignRaised === 0) {
+      showAlert(
+        'No Funds Available', 
+        'This campaign has not received any donations yet. You cannot add spending records until the campaign receives funds.'
+      );
+      return;
+    }
+    
+    if (amt > availableFunds) {
+      showAlert(
+        'Insufficient Funds', 
+        `The spending amount (${amt} ETH) exceeds the available funds (${availableFunds.toFixed(4)} ETH).\n\nTotal Raised: ${campaignRaised} ETH\nAlready Spent: ${spendingsTotalSpent.toFixed(4)} ETH\nAvailable: ${availableFunds.toFixed(4)} ETH`
+      );
       return;
     }
 
@@ -600,11 +629,19 @@ const UserInterface = ({ navigation }) => {
       
       // First upload the receipt
       const formData = new FormData();
-      formData.append('receipt', {
-        uri: spendingReceipt.uri,
-        type: spendingReceipt.type || 'image/jpeg',
-        name: spendingReceipt.name || 'receipt.jpg',
-      });
+      
+      // Handle file upload differently for web vs mobile
+      if (Platform.OS === 'web' && spendingReceipt.file) {
+        // For web, use the actual File object
+        formData.append('receipt', spendingReceipt.file, spendingReceipt.name);
+      } else {
+        // For mobile, use the URI-based approach
+        formData.append('receipt', {
+          uri: spendingReceipt.uri,
+          type: spendingReceipt.type || 'image/jpeg',
+          name: spendingReceipt.name || 'receipt.jpg',
+        });
+      }
 
       const uploadResponse = await ApiService.uploadSpendingReceipt(formData);
       
@@ -629,18 +666,51 @@ const UserInterface = ({ navigation }) => {
       setSpendingReceipt(null);
       setShowAddSpendingModal(false);
       
-      Alert.alert('Success', 'Spending record added successfully');
+      if (Platform.OS === 'web') {
+        window.alert('Success\n\nSpending record added successfully');
+      } else {
+        Alert.alert('Success', 'Spending record added successfully');
+      }
     } catch (error) {
       console.error('Error adding spending:', error);
-      Alert.alert('Error', error.response?.data?.message || 'Failed to add spending record');
+      const errorMessage = error.response?.data?.message || 'Failed to add spending record';
+      if (Platform.OS === 'web') {
+        window.alert(`Error\n\n${errorMessage}`);
+      } else {
+        Alert.alert('Error', errorMessage);
+      }
     } finally {
       setAddSpendingLoading(false);
     }
   };
 
-  // Pick receipt image
+  // Pick receipt image - works on both mobile and web
   const pickSpendingReceipt = async () => {
     try {
+      // For web platform, use native file input
+      if (Platform.OS === 'web') {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+        
+        input.onchange = (event) => {
+          const file = event.target.files[0];
+          if (file) {
+            const uri = URL.createObjectURL(file);
+            setSpendingReceipt({
+              uri: uri,
+              type: file.type || 'image/jpeg',
+              name: file.name || 'receipt.jpg',
+              file: file, // Keep original file for FormData
+            });
+          }
+        };
+        
+        input.click();
+        return;
+      }
+      
+      // For mobile platforms, use expo-image-picker
       const { launchImageLibraryAsync, MediaTypeOptions } = require('expo-image-picker');
       const result = await launchImageLibraryAsync({
         mediaTypes: MediaTypeOptions.Images,
@@ -661,13 +731,41 @@ const UserInterface = ({ navigation }) => {
     }
   };
 
-  // Pick receipt document (PDF)
+  // Pick receipt document (PDF) - works on both mobile and web
   const pickSpendingDocument = async () => {
     try {
+      // For web platform, use native file input
+      if (Platform.OS === 'web') {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'application/pdf,image/*';
+        
+        input.onchange = (event) => {
+          const file = event.target.files[0];
+          if (file) {
+            // Create a blob URL for the file
+            const uri = URL.createObjectURL(file);
+            setSpendingReceipt({
+              uri: uri,
+              type: file.type || 'application/pdf',
+              name: file.name || 'receipt.pdf',
+              file: file, // Keep original file for FormData
+            });
+          }
+        };
+        
+        input.click();
+        return;
+      }
+      
+      // For mobile platforms, use expo-document-picker
       const DocumentPicker = require('expo-document-picker');
       const result = await DocumentPicker.getDocumentAsync({
         type: ['application/pdf', 'image/*'],
+        copyToCacheDirectory: true,
       });
+
+      console.log('Document picker result:', result);
 
       if (!result.canceled && result.assets && result.assets[0]) {
         setSpendingReceipt({
@@ -678,16 +776,40 @@ const UserInterface = ({ navigation }) => {
       }
     } catch (error) {
       console.error('Error picking document:', error);
-      Alert.alert('Error', 'Failed to pick document');
+      Alert.alert('Error', 'Failed to pick document. Please try again.');
     }
   };
 
+  // Store userId in state for creator comparison
+  const [currentUserId, setCurrentUserId] = useState(null);
+  
+  // Load userId on mount
+  useEffect(() => {
+    const loadUserId = async () => {
+      try {
+        const userId = await AsyncStorage.getItem('userId');
+        if (userId) setCurrentUserId(userId);
+      } catch (e) {
+        console.log('Failed to load userId:', e);
+      }
+    };
+    loadUserId();
+  }, []);
+
   // Check if current user is the campaign creator
   const isCurrentUserCampaignCreator = () => {
-    if (!selectedCampaign || !userProfile) return false;
+    if (!selectedCampaign) return false;
     const creatorId = selectedCampaign.creatorId;
-    const currentUserId = userProfile.id || userProfile._id;
-    return creatorId && currentUserId && creatorId.toString() === currentUserId.toString();
+    
+    // Check from multiple sources
+    const userId = currentUserId || 
+                   (userProfile && (userProfile.id || userProfile._id || userProfile.userId));
+    
+    if (creatorId && userId) {
+      return creatorId.toString() === userId.toString();
+    }
+    
+    return false;
   };
 
   // Helper function to show error modal

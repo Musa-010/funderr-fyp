@@ -145,12 +145,16 @@ const AuthScreen = ({ navigation }) => {
       // Store user data
       const userData = {
         userId: response.userId,
+        id: response.userId, // Also store as 'id' for compatibility
         name: response.name,
         email: response.email,
         role: response.role
       };
       await AsyncStorage.setItem('userData', JSON.stringify(userData));
+      await AsyncStorage.setItem('userProfile', JSON.stringify(userData)); // Also store as userProfile
+      if (response.userId) await AsyncStorage.setItem('userId', response.userId);
       if (response.role) await AsyncStorage.setItem('userRole', response.role);
+      if (response.email) await AsyncStorage.setItem('userEmail', response.email);
       
       setMessage('Login successful!');
       setMessageType('success');
