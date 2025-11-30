@@ -54,11 +54,26 @@ const AuthNavigator = () => {
 // Root Navigator
 const AppNavigator = () => {
   const [isLoading, setIsLoading] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [userRole, setUserRole] = useState(null);
   
   useEffect(() => {
     const setupApp = async () => {
       // Check if we're on mobile (iOS or Android)
       const isMobile = Platform.OS === 'ios' || Platform.OS === 'android';
+      
+      // Check authentication status
+      try {
+        const token = await AsyncStorage.getItem('userToken');
+        const role = await AsyncStorage.getItem('userRole');
+        
+        if (token) {
+          setIsAuthenticated(true);
+          setUserRole(role);
+        }
+      } catch (error) {
+        console.log('Error checking auth status:', error);
+      }
       
       if (isMobile) {
         // Show loading screen for 3 seconds on mobile
@@ -108,9 +123,25 @@ const AppNavigator = () => {
   return (
     <NavigationContainer linking={linking}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {/* Always start with Auth navigator which includes HomeScreen as first screen */}
-        <Stack.Screen name="Auth" component={AuthNavigator} />
-        <Stack.Screen name="MainApp" component={MainTabNavigator} />
+        {isAuthenticated ? (
+          // User is logged in - start with MainApp
+          <>
+            <Stack.Screen 
+              name="MainApp" 
+              component={MainTabNavigator} 
+              initialParams={{ 
+                screen: userRole === 'admin' ? 'AdminPortal' : 'UserInterface' 
+              }}
+            />
+            <Stack.Screen name="Auth" component={AuthNavigator} />
+          </>
+        ) : (
+          // User is not logged in - start with Auth
+          <>
+            <Stack.Screen name="Auth" component={AuthNavigator} />
+            <Stack.Screen name="MainApp" component={MainTabNavigator} />
+          </>
+        )}
       </Stack.Navigator>
     </NavigationContainer>
   );

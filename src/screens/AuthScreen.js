@@ -141,16 +141,36 @@ const AuthScreen = ({ navigation }) => {
       }
       
       if (response.token) await AsyncStorage.setItem('userToken', response.token);
-      if (response.user) await AsyncStorage.setItem('userData', JSON.stringify(response.user));
+      
+      // Store user data
+      const userData = {
+        userId: response.userId,
+        name: response.name,
+        email: response.email,
+        role: response.role
+      };
+      await AsyncStorage.setItem('userData', JSON.stringify(userData));
+      if (response.role) await AsyncStorage.setItem('userRole', response.role);
       
       setMessage('Login successful!');
       setMessageType('success');
       
+      // Role-based redirect
       setTimeout(() => {
-        if (response.user?.role === 'admin') {
+        const userRole = response.role;
+        
+        if (userRole === 'admin') {
+          // Admin users go to Admin Portal
           navigation.replace('MainApp', { screen: 'AdminPortal' });
-        } else {
+        } else if (userRole === 'campaign_creator') {
+          // Campaign creators go to User Interface (creator mode)
           navigation.replace('MainApp', { screen: 'UserInterface' });
+        } else if (userRole === 'donor') {
+          // Donors go to User Interface (donor mode)
+          navigation.replace('MainApp', { screen: 'UserInterface' });
+        } else {
+          // Users without a role go to Role Selection
+          navigation.replace('RoleSelection');
         }
       }, 500);
     } catch (error) {

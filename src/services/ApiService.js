@@ -328,4 +328,67 @@ export class ApiService {
       throw error;
     }
   }
+
+  // ===================== ACCOUNTABILITY / SPENDINGS METHODS =====================
+
+  // Get a single campaign by ID
+  static async getCampaignById(campaignId) {
+    try {
+      const response = await api.get(`/campaigns/${campaignId}`);
+      return response.data;
+    } catch (error) {
+      console.error('Get campaign by ID error:', error);
+      throw error;
+    }
+  }
+
+  // Get spendings for a campaign (public - donors can view)
+  static async getCampaignSpendings(campaignId) {
+    try {
+      const response = await api.get(`/campaigns/${campaignId}/spendings`);
+      return response.data;
+    } catch (error) {
+      console.error('Get campaign spendings error:', error);
+      throw error;
+    }
+  }
+
+  // Add a spending record (campaign creator only)
+  static async addSpending(campaignId, spendingData) {
+    try {
+      const response = await api.post(`/campaigns/${campaignId}/spendings`, spendingData);
+      return response.data;
+    } catch (error) {
+      console.error('Add spending error:', error);
+      throw error;
+    }
+  }
+
+  // Delete a spending record (campaign creator only)
+  static async deleteSpending(campaignId, spendingId) {
+    try {
+      const response = await api.delete(`/campaigns/${campaignId}/spendings/${spendingId}`);
+      return response.data;
+    } catch (error) {
+      console.error('Delete spending error:', error);
+      throw error;
+    }
+  }
+
+  // Upload spending receipt (image or PDF)
+  static async uploadSpendingReceipt(formData) {
+    try {
+      console.log('[ApiService] Uploading spending receipt...');
+      const response = await api.post('/upload/upload-receipt', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+      console.log('[ApiService] Receipt upload successful:', response.data);
+      return response.data;
+    } catch (error) {
+      console.error('[ApiService] Upload receipt error:', error.response?.status, error.response?.data);
+      throw error;
+    }
+  }
 }

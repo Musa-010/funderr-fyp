@@ -184,6 +184,19 @@ const UserInterface = ({ navigation }) => {
   const [campaignOverrides, setCampaignOverrides] = useState({}); // { [id]: { raised?: number, deleted?: true } }
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('');
+  // Accountability / Spendings state
+  const [showSpendingsModal, setShowSpendingsModal] = useState(false);
+  const [campaignSpendings, setCampaignSpendings] = useState([]);
+  const [spendingsLoading, setSpendingsLoading] = useState(false);
+  const [spendingsTotalSpent, setSpendingsTotalSpent] = useState(0);
+  const [spendingsRemainingFunds, setSpendingsRemainingFunds] = useState(0);
+  // Add Spending form state (for campaign creators)
+  const [showAddSpendingModal, setShowAddSpendingModal] = useState(false);
+  const [spendingDescription, setSpendingDescription] = useState('');
+  const [spendingAmount, setSpendingAmount] = useState('');
+  const [spendingCategory, setSpendingCategory] = useState('General');
+  const [spendingReceipt, setSpendingReceipt] = useState(null);
+  const [addSpendingLoading, setAddSpendingLoading] = useState(false);
   // Wallet connection state
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletConnected, setWalletConnected] = useState(false);
@@ -444,7 +457,7 @@ const UserInterface = ({ navigation }) => {
       // Render the explore card style with image at top (two per row)
       return (
         <Animatable.View
-          key={campaign.id}
+          key={campaign.id || campaign._id}
           animation="fadeInUp"
           duration={700}
           delay={index * 100}
@@ -474,11 +487,11 @@ const UserInterface = ({ navigation }) => {
             {/* Campaign Details */}
             <View style={styles.exploreCardContent}>
               <Text style={styles.exploreCardTitle}>{campaign.title}</Text>
-              <Text style={styles.exploreCardDesc} numberOfLines={2}>{campaign.desc}</Text>
+              <Text style={styles.exploreCardDesc} numberOfLines={2}>{campaign.desc || campaign.description}</Text>
               
               <View style={styles.fundingInfo}>
-                <Text style={styles.fundingAmount}>ETH {campaign.raised.toLocaleString()}</Text>
-                <Text style={styles.fundingGoal}>of ETH {campaign.goal.toLocaleString()}</Text>
+                <Text style={styles.fundingAmount}>ETH {(campaign.raised || campaign.amountRaised || 0).toLocaleString()}</Text>
+                <Text style={styles.fundingGoal}>of ETH {(campaign.goal || 0).toLocaleString()}</Text>
               </View>
               
               <TouchableOpacity 
@@ -496,7 +509,7 @@ const UserInterface = ({ navigation }) => {
     // Standard campaign card for non-explore view
     return (
       <Animatable.View
-        key={campaign.id}
+        key={campaign.id || campaign._id}
         animation="fadeInUp"
         duration={700}
         delay={index * 150} // Staggered animation
@@ -513,12 +526,10 @@ const UserInterface = ({ navigation }) => {
           />
           <View style={{ flex: 1 }}>
             <Text style={styles.campaignTitle}>{campaign.title}</Text>
-            <Text style={styles.campaignDesc}>{campaign.desc}</Text>
-            {campaign.raised && (
-              <Text style={styles.campaignDesc}>
-                ETH {campaign.raised.toLocaleString()} of ETH {campaign.goal.toLocaleString()}
-              </Text>
-            )}
+            <Text style={styles.campaignDesc}>{campaign.desc || campaign.description}</Text>
+            <Text style={styles.campaignDesc}>
+              ETH {(campaign.raised || campaign.amountRaised || 0).toLocaleString()} of ETH {(campaign.goal || 0).toLocaleString()}
+            </Text>
             <TouchableOpacity style={[styles.viewCampaignButton, {alignSelf: 'flex-start', marginTop: 8}]} onPress={() => { setSelectedCampaign(campaign); setShowCampaignModal(true); }}>
               <Text style={styles.viewCampaignText}>View Campaign</Text>
             </TouchableOpacity>
@@ -535,6 +546,148 @@ const UserInterface = ({ navigation }) => {
   const handleExplore = () => {
     setShowExplore(true);
     setActiveTab('trending'); // Default to trending tab when opening explore
+  };
+
+  // ===================== ACCOUNTABILITY / SPENDINGS FUNCTIONS =====================
+  
+  // Fetch spendings for a campaign
+  const fetchCampaignSpendings = async (campaignId) => {
+    setSpendingsLoading(true);
+    try {
+      const data = await ApiService.getCampaignSpendings(campaignId);
+      setCampaignSpendings(data.spendings || []);
+      setSpendingsTotalSpent(data.totalSpent || 0);
+      setSpendingsRemainingFunds(data.remainingFunds || 0);
+    } catch (error) {
+      console.error('Error fetching spendings:', error);
+      setCampaignSpendings([]);
+      setSpendingsTotalSpent(0);
+      setSpendingsRemainingFunds(0);
+    } finally {
+      setSpendingsLoading(false);
+    }
+  };
+
+  // Open spendings modal
+  const handleViewSpendings = async () => {
+    if (!selectedCampaign) return;
+    const campaignId = selectedCampaign._id || selectedCampaign.id;
+    await fetchCampaignSpendings(campaignId);
+    setShowSpendingsModal(true);
+  };
+
+  // Handle adding a new spending record
+  const handleAddSpending = async () => {
+    if (!selectedCampaign) return;
+    
+    const amt = parseFloat(spendingAmount);
+    if (!spendingDescription.trim()) {
+      Alert.alert('Error', 'Please enter a description');
+      return;
+    }
+    if (isNaN(amt) || amt <= 0) {
+      Alert.alert('Error', 'Please enter a valid amount');
+      return;
+    }
+    if (!spendingReceipt) {
+      Alert.alert('Error', 'Please upload a receipt');
+      return;
+    }
+
+    setAddSpendingLoading(true);
+    try {
+      const campaignId = selectedCampaign._id || selectedCampaign.id;
+      
+      // First upload the receipt
+      const formData = new FormData();
+      formData.append('receipt', {
+        uri: spendingReceipt.uri,
+        type: spendingReceipt.type || 'image/jpeg',
+        name: spendingReceipt.name || 'receipt.jpg',
+      });
+
+      const uploadResponse = await ApiService.uploadSpendingReceipt(formData);
+      
+      // Then add the spending record
+      const spendingData = {
+        description: spendingDescription.trim(),
+        amount: amt,
+        receiptUrl: uploadResponse.url,
+        receiptPublicId: uploadResponse.public_id,
+        category: spendingCategory,
+      };
+
+      await ApiService.addSpending(campaignId, spendingData);
+      
+      // Refresh spendings
+      await fetchCampaignSpendings(campaignId);
+      
+      // Reset form
+      setSpendingDescription('');
+      setSpendingAmount('');
+      setSpendingCategory('General');
+      setSpendingReceipt(null);
+      setShowAddSpendingModal(false);
+      
+      Alert.alert('Success', 'Spending record added successfully');
+    } catch (error) {
+      console.error('Error adding spending:', error);
+      Alert.alert('Error', error.response?.data?.message || 'Failed to add spending record');
+    } finally {
+      setAddSpendingLoading(false);
+    }
+  };
+
+  // Pick receipt image
+  const pickSpendingReceipt = async () => {
+    try {
+      const { launchImageLibraryAsync, MediaTypeOptions } = require('expo-image-picker');
+      const result = await launchImageLibraryAsync({
+        mediaTypes: MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        setSpendingReceipt({
+          uri: result.assets[0].uri,
+          type: 'image/jpeg',
+          name: 'receipt.jpg',
+        });
+      }
+    } catch (error) {
+      console.error('Error picking image:', error);
+      Alert.alert('Error', 'Failed to pick image');
+    }
+  };
+
+  // Pick receipt document (PDF)
+  const pickSpendingDocument = async () => {
+    try {
+      const DocumentPicker = require('expo-document-picker');
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'image/*'],
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        setSpendingReceipt({
+          uri: result.assets[0].uri,
+          type: result.assets[0].mimeType || 'application/pdf',
+          name: result.assets[0].name || 'receipt.pdf',
+        });
+      }
+    } catch (error) {
+      console.error('Error picking document:', error);
+      Alert.alert('Error', 'Failed to pick document');
+    }
+  };
+
+  // Check if current user is the campaign creator
+  const isCurrentUserCampaignCreator = () => {
+    if (!selectedCampaign || !userProfile) return false;
+    const creatorId = selectedCampaign.creatorId;
+    const currentUserId = userProfile.id || userProfile._id;
+    return creatorId && currentUserId && creatorId.toString() === currentUserId.toString();
   };
 
   // Helper function to show error modal
@@ -1276,21 +1429,40 @@ const UserInterface = ({ navigation }) => {
               <Text style={styles.errorText}>Amount exceeds remaining target</Text>
             )}
 
-            <View style={styles.campaignModalActions}>
+            <View style={styles.campaignModalActionsVertical}>
+              {/* Donate Button */}
               <TouchableOpacity
                 onPress={handleDonateClick}
-                style={[donateDisabled && styles.primaryBtnDisabled]}
+                style={[styles.modalActionBtn, donateDisabled && styles.primaryBtnDisabled]}
                 disabled={donateDisabled}
               >
                 <LinearGradient
                   colors={donateDisabled ? ['rgba(148, 112, 219, 0.4)', 'rgba(148, 112, 219, 0.4)'] : ['#9370DB', '#14b8a6']}
-                  style={styles.primaryBtn}
+                  style={styles.modalActionBtnGradient}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                 >
-                  <Text style={styles.primaryBtnText}>Donate to Campaign</Text>
+                  <MaterialIcons name="favorite" size={20} color="#fff" style={{ marginRight: 8 }} />
+                  <Text style={styles.modalActionBtnText}>Donate to Campaign</Text>
                 </LinearGradient>
               </TouchableOpacity>
+              
+              {/* View Accountability Button */}
+              <TouchableOpacity
+                onPress={handleViewSpendings}
+                style={styles.modalActionBtn}
+              >
+                <LinearGradient
+                  colors={['#9370DB', '#14b8a6']}
+                  style={styles.modalActionBtnGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                >
+                  <MaterialIcons name="receipt-long" size={20} color="#fff" style={{ marginRight: 8 }} />
+                  <Text style={styles.modalActionBtnText}>View Accountability</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+              
               <TouchableOpacity onPress={() => { setShowCampaignModal(false); setSelectedCampaign(null); setDonateAmount(''); }} style={styles.closeLink}>
                 <Text style={styles.closeLinkText}>Close</Text>
               </TouchableOpacity>
@@ -1387,6 +1559,266 @@ const UserInterface = ({ navigation }) => {
                 >
                   <MaterialIcons name="send" size={20} color="#fff" style={{ marginRight: 8 }} />
                   <Text style={styles.confirmationConfirmText}>Confirm & Send</Text>
+                </LinearGradient>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Spendings/Accountability Modal */}
+      {showSpendingsModal && selectedCampaign && (
+        <View style={styles.modalBackdrop}>
+          <View style={styles.spendingsModal}>
+            <View style={styles.spendingsHeader}>
+              <LinearGradient
+                colors={['#10b981', '#059669']}
+                style={styles.spendingsHeaderGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <MaterialIcons name="receipt-long" size={24} color="#fff" style={{ marginRight: 8 }} />
+                <Text style={styles.spendingsHeaderText}>Campaign Accountability</Text>
+              </LinearGradient>
+            </View>
+
+            <ScrollView style={styles.spendingsScrollView} showsVerticalScrollIndicator={false}>
+              {/* Campaign Info */}
+              <View style={styles.spendingsCampaignInfo}>
+                <Text style={styles.spendingsCampaignTitle}>{selectedCampaign.title}</Text>
+                <View style={styles.spendingsStatsRow}>
+                  <View style={styles.spendingsStat}>
+                    <Text style={styles.spendingsStatLabel}>Total Raised</Text>
+                    <Text style={styles.spendingsStatValue}>{selectedCampaign.raised || 0} ETH</Text>
+                  </View>
+                  <View style={styles.spendingsStat}>
+                    <Text style={styles.spendingsStatLabel}>Total Spent</Text>
+                    <Text style={[styles.spendingsStatValue, { color: '#ef4444' }]}>{spendingsTotalSpent.toFixed(4)} ETH</Text>
+                  </View>
+                  <View style={styles.spendingsStat}>
+                    <Text style={styles.spendingsStatLabel}>Remaining</Text>
+                    <Text style={[styles.spendingsStatValue, { color: '#10b981' }]}>{spendingsRemainingFunds.toFixed(4)} ETH</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Add Spending Button (for campaign creators) */}
+              {isCurrentUserCampaignCreator() && (
+                <TouchableOpacity
+                  style={styles.addSpendingBtn}
+                  onPress={() => setShowAddSpendingModal(true)}
+                >
+                  <LinearGradient
+                    colors={['#14b8a6', '#0d9488']}
+                    style={styles.addSpendingBtnGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                  >
+                    <MaterialIcons name="add-circle" size={20} color="#fff" style={{ marginRight: 8 }} />
+                    <Text style={styles.addSpendingBtnText}>Add Spending Record</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              )}
+
+              {/* Spendings List */}
+              <View style={styles.spendingsDivider} />
+              <Text style={styles.spendingsSectionTitle}>Spending Records</Text>
+              
+              {spendingsLoading ? (
+                <View style={styles.spendingsLoadingContainer}>
+                  <Text style={styles.spendingsLoadingText}>Loading spendings...</Text>
+                </View>
+              ) : campaignSpendings.length === 0 ? (
+                <View style={styles.spendingsEmptyContainer}>
+                  <MaterialIcons name="receipt" size={48} color="#cbd5e1" />
+                  <Text style={styles.spendingsEmptyText}>No spending records yet</Text>
+                  <Text style={styles.spendingsEmptySubtext}>
+                    {isCurrentUserCampaignCreator() 
+                      ? 'Add spending records to show donors how funds are being used'
+                      : 'The campaign creator will add spending records as funds are used'}
+                  </Text>
+                </View>
+              ) : (
+                campaignSpendings.map((spending, index) => (
+                  <View key={spending._id || index} style={styles.spendingItem}>
+                    <View style={styles.spendingItemHeader}>
+                      <View style={styles.spendingItemCategory}>
+                        <MaterialIcons name="category" size={16} color="#14b8a6" />
+                        <Text style={styles.spendingItemCategoryText}>{spending.category || 'General'}</Text>
+                      </View>
+                      <Text style={styles.spendingItemDate}>
+                        {new Date(spending.date).toLocaleDateString()}
+                      </Text>
+                    </View>
+                    
+                    <Text style={styles.spendingItemDescription}>{spending.description}</Text>
+                    
+                    <View style={styles.spendingItemFooter}>
+                      <Text style={styles.spendingItemAmount}>{spending.amount.toFixed(4)} ETH</Text>
+                      
+                      <TouchableOpacity
+                        style={styles.viewReceiptBtn}
+                        onPress={() => {
+                          if (Platform.OS === 'web') {
+                            window.open(spending.receiptUrl, '_blank');
+                          } else {
+                            const { Linking } = require('react-native');
+                            Linking.openURL(spending.receiptUrl);
+                          }
+                        }}
+                      >
+                        <MaterialIcons name="visibility" size={16} color="#14b8a6" />
+                        <Text style={styles.viewReceiptBtnText}>View Receipt</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+
+            <TouchableOpacity
+              style={styles.spendingsCloseBtn}
+              onPress={() => setShowSpendingsModal(false)}
+            >
+              <Text style={styles.spendingsCloseBtnText}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {/* Add Spending Modal (for campaign creators) */}
+      {showAddSpendingModal && selectedCampaign && (
+        <View style={styles.modalBackdrop}>
+          <View style={styles.addSpendingModal}>
+            <View style={styles.addSpendingHeader}>
+              <LinearGradient
+                colors={['#14b8a6', '#0d9488']}
+                style={styles.addSpendingHeaderGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <MaterialIcons name="add-circle" size={24} color="#fff" style={{ marginRight: 8 }} />
+                <Text style={styles.addSpendingHeaderText}>Add Spending Record</Text>
+              </LinearGradient>
+            </View>
+
+            <ScrollView style={styles.addSpendingScrollView} showsVerticalScrollIndicator={false}>
+              {/* Description Input */}
+              <View style={styles.addSpendingInputGroup}>
+                <Text style={styles.addSpendingLabel}>Description *</Text>
+                <TextInput
+                  style={styles.addSpendingInput}
+                  placeholder="What was this spending for?"
+                  value={spendingDescription}
+                  onChangeText={setSpendingDescription}
+                  multiline
+                  numberOfLines={3}
+                  placeholderTextColor="#9ca3af"
+                />
+              </View>
+
+              {/* Amount Input */}
+              <View style={styles.addSpendingInputGroup}>
+                <Text style={styles.addSpendingLabel}>Amount (ETH) *</Text>
+                <TextInput
+                  style={styles.addSpendingInput}
+                  placeholder="0.00"
+                  value={spendingAmount}
+                  onChangeText={setSpendingAmount}
+                  keyboardType="numeric"
+                  placeholderTextColor="#9ca3af"
+                />
+                <Text style={styles.addSpendingHint}>
+                  Available: {spendingsRemainingFunds.toFixed(4)} ETH
+                </Text>
+              </View>
+
+              {/* Category Selector */}
+              <View style={styles.addSpendingInputGroup}>
+                <Text style={styles.addSpendingLabel}>Category</Text>
+                <View style={styles.categorySelector}>
+                  {['General', 'Equipment', 'Services', 'Materials', 'Transport', 'Other'].map((cat) => (
+                    <TouchableOpacity
+                      key={cat}
+                      style={[
+                        styles.categorySelectorItem,
+                        spendingCategory === cat && styles.categorySelectorItemActive
+                      ]}
+                      onPress={() => setSpendingCategory(cat)}
+                    >
+                      <Text style={[
+                        styles.categorySelectorText,
+                        spendingCategory === cat && styles.categorySelectorTextActive
+                      ]}>{cat}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {/* Receipt Upload */}
+              <View style={styles.addSpendingInputGroup}>
+                <Text style={styles.addSpendingLabel}>Receipt/Proof *</Text>
+                <View style={styles.receiptUploadContainer}>
+                  <TouchableOpacity
+                    style={styles.receiptUploadBtn}
+                    onPress={pickSpendingReceipt}
+                  >
+                    <MaterialIcons name="photo" size={24} color="#14b8a6" />
+                    <Text style={styles.receiptUploadBtnText}>Image</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.receiptUploadBtn}
+                    onPress={pickSpendingDocument}
+                  >
+                    <MaterialIcons name="picture-as-pdf" size={24} color="#14b8a6" />
+                    <Text style={styles.receiptUploadBtnText}>PDF</Text>
+                  </TouchableOpacity>
+                </View>
+                {spendingReceipt && (
+                  <View style={styles.receiptPreview}>
+                    <MaterialIcons name="check-circle" size={20} color="#10b981" />
+                    <Text style={styles.receiptPreviewText}>{spendingReceipt.name}</Text>
+                    <TouchableOpacity onPress={() => setSpendingReceipt(null)}>
+                      <MaterialIcons name="close" size={20} color="#ef4444" />
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            </ScrollView>
+
+            <View style={styles.addSpendingActions}>
+              <TouchableOpacity
+                style={styles.addSpendingCancelBtn}
+                onPress={() => {
+                  setShowAddSpendingModal(false);
+                  setSpendingDescription('');
+                  setSpendingAmount('');
+                  setSpendingCategory('General');
+                  setSpendingReceipt(null);
+                }}
+              >
+                <Text style={styles.addSpendingCancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              
+              <TouchableOpacity
+                style={styles.addSpendingSubmitBtn}
+                onPress={handleAddSpending}
+                disabled={addSpendingLoading}
+              >
+                <LinearGradient
+                  colors={addSpendingLoading ? ['#9ca3af', '#9ca3af'] : ['#14b8a6', '#0d9488']}
+                  style={styles.addSpendingSubmitBtnGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                >
+                  {addSpendingLoading ? (
+                    <Text style={styles.addSpendingSubmitBtnText}>Adding...</Text>
+                  ) : (
+                    <>
+                      <MaterialIcons name="check" size={20} color="#fff" style={{ marginRight: 8 }} />
+                      <Text style={styles.addSpendingSubmitBtnText}>Add Record</Text>
+                    </>
+                  )}
                 </LinearGradient>
               </TouchableOpacity>
             </View>
@@ -1727,14 +2159,14 @@ const UserInterface = ({ navigation }) => {
                 <Text style={styles.searchResultsText}>
                   {activeTab === 'trending' 
                     ? trendingCampaigns.filter(campaign => 
-                        campaign.title.toLowerCase().includes(search.toLowerCase()) ||
-                        (campaign.description ? campaign.description.toLowerCase().includes(search.toLowerCase()) : false) ||
-                        campaign.category.toLowerCase().includes(search.toLowerCase())
+                        (campaign.title || '').toLowerCase().includes(search.toLowerCase()) ||
+                        (campaign.description || '').toLowerCase().includes(search.toLowerCase()) ||
+                        (campaign.category || '').toLowerCase().includes(search.toLowerCase())
                       ).length 
-                    : donatedCampaigns.filter(campaign => 
-                        campaign.title.toLowerCase().includes(search.toLowerCase()) ||
-                        (campaign.description ? campaign.description.toLowerCase().includes(search.toLowerCase()) : false) ||
-                        campaign.category.toLowerCase().includes(search.toLowerCase())
+                    : (donatedCampaigns || []).filter(campaign => 
+                        (campaign.title || '').toLowerCase().includes(search.toLowerCase()) ||
+                        (campaign.description || '').toLowerCase().includes(search.toLowerCase()) ||
+                        (campaign.category || '').toLowerCase().includes(search.toLowerCase())
                       ).length
                   } results found for "{search}"
                 </Text>
@@ -1762,16 +2194,16 @@ const UserInterface = ({ navigation }) => {
                 {trendingCampaigns
                   .filter(campaign => 
                     search.trim() === '' || 
-                    campaign.title.toLowerCase().includes(search.toLowerCase()) ||
-                    campaign.description.toLowerCase().includes(search.toLowerCase()) ||
-                    campaign.category.toLowerCase().includes(search.toLowerCase())
+                    (campaign.title || '').toLowerCase().includes(search.toLowerCase()) ||
+                    (campaign.description || '').toLowerCase().includes(search.toLowerCase()) ||
+                    (campaign.category || '').toLowerCase().includes(search.toLowerCase())
                   )
                   .map((campaign, index) => renderCampaignCard(campaign, index, true))}
                 {trendingCampaigns.filter(campaign => 
                   search.trim() !== '' && 
-                  !campaign.title.toLowerCase().includes(search.toLowerCase()) &&
-                  !campaign.description.toLowerCase().includes(search.toLowerCase()) &&
-                  !campaign.category.toLowerCase().includes(search.toLowerCase())
+                  !(campaign.title || '').toLowerCase().includes(search.toLowerCase()) &&
+                  !(campaign.description || '').toLowerCase().includes(search.toLowerCase()) &&
+                  !(campaign.category || '').toLowerCase().includes(search.toLowerCase())
                 ).length === trendingCampaigns.length && (
                   <View style={styles.noResultsContainer}>
                     <Text style={styles.noResultsText}>No campaigns found matching "{search}"</Text>
@@ -1782,7 +2214,7 @@ const UserInterface = ({ navigation }) => {
               <View style={styles.exploreCampaignsList}>
                 {donatedCampaigns && donatedCampaigns.length > 0 ? (
                   donatedCampaigns
-                    .filter(campaign => search.trim() === '' || campaign.title.toLowerCase().includes(search.toLowerCase()) || campaign.description.toLowerCase().includes(search.toLowerCase()) || campaign.category.toLowerCase().includes(search.toLowerCase()))
+                    .filter(campaign => search.trim() === '' || (campaign.title || '').toLowerCase().includes(search.toLowerCase()) || (campaign.description || '').toLowerCase().includes(search.toLowerCase()) || (campaign.category || '').toLowerCase().includes(search.toLowerCase()))
                     .map((campaign, index) => renderCampaignCard(campaign, index, true))
                 ) : (
                   <View style={styles.noResultsContainer}>
@@ -3078,6 +3510,34 @@ const extraStyles = StyleSheet.create({
     color: '#4a5568',
   },
   campaignModalActions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  campaignModalActionsVertical: { 
+    flexDirection: 'column', 
+    gap: 12,
+    marginTop: 8,
+  },
+  modalActionBtn: {
+    width: '100%',
+    borderRadius: 12,
+    overflow: 'hidden',
+    shadowColor: '#9370DB',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  modalActionBtnGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+  },
+  modalActionBtnText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: 16,
+    letterSpacing: 0.5,
+  },
 
   primaryBtn: { 
     paddingVertical: 14, 
@@ -3090,13 +3550,11 @@ const extraStyles = StyleSheet.create({
     elevation: 6,
   },
   primaryBtnText: { 
-    color: '#000000ff', 
+    color: '#fff', 
     fontWeight: '700', 
     fontSize: 16,
     textAlign: 'center',
     letterSpacing: 0.5,
-    backgroundColor: ''
-
   },
   closeLink: { 
     padding: 12,
@@ -3463,6 +3921,359 @@ const extraStyles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     letterSpacing: 0.5,
+  },
+
+  // ===================== ACCOUNTABILITY / SPENDINGS STYLES =====================
+
+  // Spendings Modal
+  spendingsModal: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: '92%',
+    maxWidth: 550,
+    maxHeight: '85%',
+    shadowColor: '#10b981',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 24,
+    elevation: 12,
+    overflow: 'hidden',
+  },
+  spendingsHeader: {
+    width: '100%',
+  },
+  spendingsHeaderGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+  },
+  spendingsHeaderText: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+    letterSpacing: 0.5,
+  },
+  spendingsScrollView: {
+    maxHeight: 450,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+  },
+  spendingsCampaignInfo: {
+    backgroundColor: '#f0fdf4',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#bbf7d0',
+  },
+  spendingsCampaignTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#166534',
+    marginBottom: 12,
+  },
+  spendingsStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  spendingsStat: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  spendingsStatLabel: {
+    fontSize: 11,
+    color: '#64748b',
+    marginBottom: 4,
+    textTransform: 'uppercase',
+  },
+  spendingsStatValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  addSpendingBtn: {
+    marginBottom: 16,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  addSpendingBtnGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+  },
+  addSpendingBtnText: {
+    color: '#fff',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  spendingsDivider: {
+    height: 1,
+    backgroundColor: '#e2e8f0',
+    marginVertical: 16,
+  },
+  spendingsSectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1e293b',
+    marginBottom: 16,
+  },
+  spendingsLoadingContainer: {
+    padding: 40,
+    alignItems: 'center',
+  },
+  spendingsLoadingText: {
+    fontSize: 14,
+    color: '#64748b',
+  },
+  spendingsEmptyContainer: {
+    padding: 32,
+    alignItems: 'center',
+  },
+  spendingsEmptyText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#64748b',
+    marginTop: 12,
+  },
+  spendingsEmptySubtext: {
+    fontSize: 13,
+    color: '#94a3b8',
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 20,
+  },
+  spendingItem: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  spendingItemHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  spendingItemCategory: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e0f2f1',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  spendingItemCategoryText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#0d9488',
+    marginLeft: 4,
+  },
+  spendingItemDate: {
+    fontSize: 12,
+    color: '#94a3b8',
+  },
+  spendingItemDescription: {
+    fontSize: 14,
+    color: '#475569',
+    lineHeight: 20,
+    marginBottom: 12,
+  },
+  spendingItemFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  spendingItemAmount: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#ef4444',
+  },
+  viewReceiptBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e0f2f1',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  viewReceiptBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#14b8a6',
+    marginLeft: 4,
+  },
+  spendingsCloseBtn: {
+    paddingVertical: 16,
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  spendingsCloseBtnText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+
+  // Add Spending Modal
+  addSpendingModal: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    width: '92%',
+    maxWidth: 500,
+    maxHeight: '90%',
+    shadowColor: '#14b8a6',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 24,
+    elevation: 12,
+    overflow: 'hidden',
+  },
+  addSpendingHeader: {
+    width: '100%',
+  },
+  addSpendingHeaderGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+  },
+  addSpendingHeaderText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  addSpendingScrollView: {
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    maxHeight: 400,
+  },
+  addSpendingInputGroup: {
+    marginBottom: 20,
+  },
+  addSpendingLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1e293b',
+    marginBottom: 8,
+  },
+  addSpendingInput: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    color: '#1e293b',
+    ...(Platform.OS === 'web' && { outlineStyle: 'none' }),
+  },
+  addSpendingHint: {
+    fontSize: 12,
+    color: '#10b981',
+    marginTop: 6,
+  },
+  categorySelector: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  categorySelectorItem: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  categorySelectorItemActive: {
+    backgroundColor: '#e0f2f1',
+    borderColor: '#14b8a6',
+  },
+  categorySelectorText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  categorySelectorTextActive: {
+    color: '#0d9488',
+    fontWeight: '600',
+  },
+  receiptUploadContainer: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  receiptUploadBtn: {
+    flex: 1,
+    backgroundColor: '#f0fdfa',
+    borderWidth: 2,
+    borderColor: '#14b8a6',
+    borderStyle: 'dashed',
+    borderRadius: 12,
+    paddingVertical: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  receiptUploadBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#14b8a6',
+    marginTop: 4,
+  },
+  receiptPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#d1fae5',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    marginTop: 12,
+  },
+  receiptPreviewText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#065f46',
+    marginLeft: 8,
+  },
+  addSpendingActions: {
+    flexDirection: 'row',
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+    gap: 12,
+  },
+  addSpendingCancelBtn: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  addSpendingCancelBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  addSpendingSubmitBtn: {
+    flex: 1,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  addSpendingSubmitBtnGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+  },
+  addSpendingSubmitBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#fff',
   },
 });
 

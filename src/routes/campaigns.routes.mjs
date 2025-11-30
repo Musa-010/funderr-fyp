@@ -165,4 +165,124 @@ router.delete('/:id', authenticate, requireAdmin, async (req, res) => {
   }
 });
 
+// ===================== ACCOUNTABILITY / SPENDINGS ROUTES =====================
+
+// Get a single campaign by ID (public - for viewing spendings)
+router.get('/:id', async (req, res) => {
+  try {
+    const campaign = await Campaign.findById(req.params.id);
+    if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    res.status(200).json(campaign);
+  } catch (error) {
+    res.status(500).json({ message: 'Error fetching campaign', error });
+  }
+});
+
+// Get spendings for a campaign (public - donors can view)
+router.get('/:id/spendings', async (req, res) => {
+  try {
+    const campaign = await Campaign.findById(req.params.id);
+    if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    
+    const totalSpent = (campaign.spendings || []).reduce((sum, s) => sum + s.amount, 0);
+    
+    res.status(200).json({
+      spendings: campaign.spendings || [],
+      totalSpent,
+      amountRaised: campaign.amountRaised || 0,
+      remainingFunds: (campaign.amountRaised || 0) - totalSpent
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Error fetching spendings', error });
+  }
+});
+
+// Add a spending record (campaign creator only)
+router.post('/:id/spendings', authenticate, async (req, res) => {
+  try {
+    const campaign = await Campaign.findById(req.params.id);
+    if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    
+    // Verify the user is the campaign creator
+    if (campaign.creatorId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the campaign creator can add spending records' });
+    }
+    
+    const { description, amount, receiptUrl, receiptPublicId, category } = req.body;
+    
+    // Validate required fields
+    if (!description || !amount || !receiptUrl) {
+      return res.status(400).json({ message: 'Description, amount, and receipt are required' });
+    }
+    
+    // Validate amount is positive
+    if (amount <= 0) {
+      return res.status(400).json({ message: 'Amount must be greater than 0' });
+    }
+    
+    // Calculate total spent so far
+    const currentTotalSpent = (campaign.spendings || []).reduce((sum, s) => sum + s.amount, 0);
+    
+    // Check if spending exceeds available funds
+    if (currentTotalSpent + amount > campaign.amountRaised) {
+      return res.status(400).json({ 
+        message: 'Spending amount exceeds available funds',
+        availableFunds: campaign.amountRaised - currentTotalSpent
+      });
+    }
+    
+    // Add the spending record
+    const spending = {
+      description,
+      amount,
+      receiptUrl,
+      receiptPublicId,
+      category: category || 'General',
+      date: new Date()
+    };
+    
+    campaign.spendings = campaign.spendings || [];
+    campaign.spendings.push(spending);
+    await campaign.save();
+    
+    res.status(201).json({
+      message: 'Spending record added successfully',
+      spending: campaign.spendings[campaign.spendings.length - 1],
+      totalSpent: currentTotalSpent + amount,
+      remainingFunds: campaign.amountRaised - (currentTotalSpent + amount)
+    });
+  } catch (error) {
+    res.status(500).json({ message: 'Error adding spending record', error });
+  }
+});
+
+// Delete a spending record (campaign creator only)
+router.delete('/:id/spendings/:spendingId', authenticate, async (req, res) => {
+  try {
+    const campaign = await Campaign.findById(req.params.id);
+    if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    
+    // Verify the user is the campaign creator
+    if (campaign.creatorId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the campaign creator can delete spending records' });
+    }
+    
+    // Find and remove the spending
+    const spendingIndex = campaign.spendings.findIndex(
+      s => s._id.toString() === req.params.spendingId
+    );
+    
+    if (spendingIndex === -1) {
+      return res.status(404).json({ message: 'Spending record not found' });
+    }
+    
+    campaign.spendings.splice(spendingIndex, 1);
+    await campaign.save();
+    
+    res.status(200).json({ message: 'Spending record deleted successfully' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error deleting spending record', error });
+  }
+});
+
 export default router;
