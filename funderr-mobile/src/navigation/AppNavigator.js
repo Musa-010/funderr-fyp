@@ -39,8 +39,8 @@ const AppNavigator = () => {
         const hasSeenOnboarding = await AsyncStorage.getItem('hasSeenOnboarding');
         
         if (token) {
-          // User is logged in, go directly to Dashboard
-          setInitialRoute('Dashboard');
+          // User is logged in, go directly to Home
+          setInitialRoute('Home');
         } else if (hasSeenOnboarding === 'true') {
           // Returning user (seen onboarding but not logged in), go to SignIn
           setInitialRoute('SignIn');

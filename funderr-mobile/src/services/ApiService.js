@@ -127,6 +127,12 @@ export const userApi = {
     const response = await apiClient.put(`/users/${userId}`, userData);
     return response.data;
   },
+  getUserStats: async () => {
+    const userId = await getUserId();
+    if (!userId) throw new Error('User not authenticated');
+    const response = await apiClient.get(`/users/${userId}/stats`);
+    return response.data;
+  },
 };
 
 // Auth API
@@ -173,6 +179,7 @@ export const ApiService = {
   // User
   getUserProfile: userApi.getUserProfile,
   updateUserProfile: userApi.updateUserProfile,
+  getUserStats: userApi.getUserStats,
   getUserId,
   
   // Auth

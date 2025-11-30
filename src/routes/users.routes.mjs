@@ -41,6 +41,70 @@ const authenticate = async (req, res, next) => {
   }
 };
 
+// Get user stats (donations made, campaigns created, etc.)
+router.get('/:id/stats', authenticate, async (req, res) => {
+  try {
+    // Check if requested ID matches authenticated user
+    if (req.params.id !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+
+    const userId = req.params.id;
+    
+    // Import Campaign model
+    const Campaign = (await import('../models/Campaign.mjs')).default;
+    
+    // Get all campaigns where user has contributed
+    const allCampaigns = await Campaign.find({});
+    
+    let donationsMade = 0;
+    let totalDonated = 0;
+    
+    // Calculate donations made by this user
+    allCampaigns.forEach(campaign => {
+      if (campaign.contributors && campaign.contributors.length > 0) {
+        campaign.contributors.forEach(contributor => {
+          if (contributor.userId && contributor.userId.toString() === userId) {
+            donationsMade++;
+            totalDonated += contributor.amount || 0;
+          }
+        });
+      }
+    });
+    
+    // Get campaigns created by this user
+    const userCampaigns = await Campaign.find({ creatorId: userId });
+    const campaignsCreated = userCampaigns.length;
+    
+    // Calculate total raised from user's campaigns
+    let totalRaised = 0;
+    let totalContributors = 0;
+    userCampaigns.forEach(campaign => {
+      totalRaised += campaign.amountRaised || 0;
+      totalContributors += campaign.contributors ? campaign.contributors.length : 0;
+    });
+    
+    // Get campaign stats by status
+    const pendingCampaigns = userCampaigns.filter(c => c.status === 'pending').length;
+    const approvedCampaigns = userCampaigns.filter(c => c.status === 'approved').length;
+    const rejectedCampaigns = userCampaigns.filter(c => c.status === 'rejected').length;
+    
+    res.status(200).json({
+      donationsMade,
+      totalDonated,
+      campaignsCreated,
+      totalRaised,
+      totalContributors,
+      pendingCampaigns,
+      approvedCampaigns,
+      rejectedCampaigns
+    });
+  } catch (error) {
+    console.error('Get user stats error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
 // Get user by ID
 router.get('/:id', authenticate, async (req, res) => {
   try {

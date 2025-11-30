@@ -100,7 +100,7 @@ const SignInScreen = ({ navigation }) => {
         if (userProfile?.role) {
           navigation.reset({
             index: 0,
-            routes: [{ name: 'Dashboard' }],
+            routes: [{ name: 'Home' }],
           });
         } else {
           navigation.reset({
