@@ -240,7 +240,7 @@ router.post('/:id/spendings', authenticate, async (req, res) => {
       return res.status(403).json({ message: 'Only the campaign creator can add spending records' });
     }
     
-    const { description, amount, receiptUrl, receiptPublicId, category } = req.body;
+    const { description, amount, receiptUrl, receiptPublicId, category, blockchainRaised } = req.body;
     
     // Validate required fields
     if (!description || !amount || !receiptUrl) {
@@ -255,11 +255,19 @@ router.post('/:id/spendings', authenticate, async (req, res) => {
     // Calculate total spent so far
     const currentTotalSpent = (campaign.spendings || []).reduce((sum, s) => sum + s.amount, 0);
     
+    // Use blockchain raised amount if provided (more accurate), otherwise fall back to MongoDB
+    // This handles the case where donations are made via blockchain but MongoDB isn't synced
+    const effectiveRaised = blockchainRaised !== undefined && blockchainRaised !== null 
+      ? parseFloat(blockchainRaised) 
+      : (campaign.amountRaised || 0);
+    
     // Check if spending exceeds available funds
-    if (currentTotalSpent + amount > campaign.amountRaised) {
+    if (currentTotalSpent + amount > effectiveRaised) {
       return res.status(400).json({ 
         message: 'Spending amount exceeds available funds',
-        availableFunds: campaign.amountRaised - currentTotalSpent
+        availableFunds: effectiveRaised - currentTotalSpent,
+        totalRaised: effectiveRaised,
+        totalSpent: currentTotalSpent
       });
     }
     

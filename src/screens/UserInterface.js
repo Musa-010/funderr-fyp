@@ -556,13 +556,19 @@ const UserInterface = ({ navigation }) => {
     try {
       const data = await ApiService.getCampaignSpendings(campaignId);
       setCampaignSpendings(data.spendings || []);
-      setSpendingsTotalSpent(data.totalSpent || 0);
-      setSpendingsRemainingFunds(data.remainingFunds || 0);
+      const totalSpent = data.totalSpent || 0;
+      setSpendingsTotalSpent(totalSpent);
+      // Calculate remaining funds from blockchain raised amount (selectedCampaign.raised)
+      // not from MongoDB's amountRaised which may be out of sync
+      const campaignRaised = selectedCampaign?.raised || selectedCampaign?.amountRaised || data.amountRaised || 0;
+      setSpendingsRemainingFunds(Math.max(0, campaignRaised - totalSpent));
     } catch (error) {
       console.error('Error fetching spendings:', error);
       setCampaignSpendings([]);
       setSpendingsTotalSpent(0);
-      setSpendingsRemainingFunds(0);
+      // Even on error, try to use selectedCampaign.raised if available
+      const campaignRaised = selectedCampaign?.raised || selectedCampaign?.amountRaised || 0;
+      setSpendingsRemainingFunds(campaignRaised);
     } finally {
       setSpendingsLoading(false);
     }
@@ -646,12 +652,14 @@ const UserInterface = ({ navigation }) => {
       const uploadResponse = await ApiService.uploadSpendingReceipt(formData);
       
       // Then add the spending record
+      // Include blockchain raised amount so backend can validate correctly
       const spendingData = {
         description: spendingDescription.trim(),
         amount: amt,
         receiptUrl: uploadResponse.url,
         receiptPublicId: uploadResponse.public_id,
         category: spendingCategory,
+        blockchainRaised: campaignRaised, // Send blockchain raised amount for accurate validation
       };
 
       await ApiService.addSpending(campaignId, spendingData);
@@ -1161,6 +1169,22 @@ const UserInterface = ({ navigation }) => {
 
       return updated;
     });
+
+    // Record donation to notify admin and campaign creator
+    (async () => {
+      try {
+        await ApiService.recordDonation({
+          campaignId: campaignId,
+          amount: amt,
+          message: '', // Could add donation message field later
+          transactionHash: blockchainTxHash || '',
+          isAnonymous: false // Could add anonymous option later
+        });
+        console.log('✅ Donation recorded for notifications');
+      } catch (e) {
+        console.warn('Failed to record donation for notifications:', e);
+      }
+    })();
 
     // Close modal and reset amount
     setShowCampaignModal(false);

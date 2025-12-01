@@ -31,6 +31,7 @@ const notificationSchema = new mongoose.Schema({
       // Admin notifications
       'NEW_PROFILE_PENDING',
       'NEW_CAMPAIGN_PENDING',
+      'ADMIN_NEW_DONATION', // New: notify admin of all donations
       
       // General
       'SYSTEM_MESSAGE'
