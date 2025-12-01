@@ -26,17 +26,19 @@ const RoleSelectionScreen = ({ navigation }) => {
 
     setIsLoading(true);
     try {
-      // Update user profile with role
-      await ApiService.updateUserProfile({ role: selectedRole });
-      await AsyncStorage.setItem('userRole', selectedRole);
+      // If campaign creator, navigate to profile creation screen
+      if (selectedRole === 'campaign_creator') {
+        setIsLoading(false);
+        navigation.navigate('CampaignProfileCreation');
+        return;
+      }
 
-      // Navigate to Home
-      setTimeout(() => {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'Home' }],
-        });
-      }, 500);
+      // If donor, navigate to donor profile creation screen
+      if (selectedRole === 'donor') {
+        setIsLoading(false);
+        navigation.navigate('DonorProfileCreation');
+        return;
+      }
     } catch (error) {
       console.error('Error saving role:', error);
     }

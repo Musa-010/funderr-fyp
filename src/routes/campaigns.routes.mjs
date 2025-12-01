@@ -3,6 +3,7 @@ import Campaign from '../models/Campaign.mjs';
 import User from '../models/User.mjs';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
+import NotificationService from '../services/NotificationService.mjs';
 
 dotenv.config();
 const router = express.Router();
@@ -74,6 +75,14 @@ router.post('/', authenticate, async (req, res) => {
       status: 'pending',
     });
     await campaign.save();
+    
+    // Notify admins about new campaign pending approval
+    try {
+      await NotificationService.notifyNewCampaignPending(campaign, req.user.name);
+    } catch (notifError) {
+      console.error('Failed to send new campaign notification:', notifError);
+    }
+    
     res.status(201).json(campaign);
   } catch (error) {
     res.status(500).json({ message: 'Error creating campaign', error });
@@ -122,6 +131,21 @@ router.put('/:id/approve', authenticate, requireAdmin, async (req, res) => {
       { new: true }
     );
     if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    
+    // Notify the campaign creator
+    try {
+      await NotificationService.notifyCampaignApproved(campaign);
+    } catch (notifError) {
+      console.error('Failed to send campaign approval notification:', notifError);
+    }
+    
+    // Notify all donors about new campaign
+    try {
+      await NotificationService.notifyNewCampaign(campaign);
+    } catch (notifError) {
+      console.error('Failed to send new campaign notification to donors:', notifError);
+    }
+    
     res.status(200).json(campaign);
   } catch (error) {
     res.status(500).json({ message: 'Error approving campaign', error });
@@ -138,6 +162,14 @@ router.put('/:id/reject', authenticate, requireAdmin, async (req, res) => {
       { new: true }
     );
     if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    
+    // Notify the campaign creator about rejection
+    try {
+      await NotificationService.notifyCampaignRejected(campaign, reason || 'Not approved by admin');
+    } catch (notifError) {
+      console.error('Failed to send campaign rejection notification:', notifError);
+    }
+    
     res.status(200).json(campaign);
   } catch (error) {
     res.status(500).json({ message: 'Error rejecting campaign', error });

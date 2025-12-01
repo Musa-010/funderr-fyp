@@ -24,6 +24,10 @@ import CampaignDetailsScreen from '../screens/CampaignDetailsScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import DashboardScreen from '../screens/DashboardScreen';
 import CampaignCreationScreen from '../screens/CampaignCreationScreen';
+import CampaignProfileCreationScreen from '../screens/CampaignProfileCreationScreen';
+import DonorProfileCreationScreen from '../screens/DonorProfileCreationScreen';
+import WalletScreen from '../screens/WalletScreen';
+import NotificationsScreen from '../screens/NotificationsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -99,6 +103,10 @@ const AppNavigator = () => {
         <Stack.Screen name="Explore" component={ExploreCampaignsScreen} />
         <Stack.Screen name="CampaignDetails" component={CampaignDetailsScreen} />
         <Stack.Screen name="CampaignCreation" component={CampaignCreationScreen} />
+        <Stack.Screen name="CampaignProfileCreation" component={CampaignProfileCreationScreen} />
+        <Stack.Screen name="DonorProfileCreation" component={DonorProfileCreationScreen} />
+        <Stack.Screen name="Wallet" component={WalletScreen} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

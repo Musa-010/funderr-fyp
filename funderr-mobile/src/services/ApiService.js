@@ -11,9 +11,9 @@ import axios from 'axios';
 const getApiUrl = () => {
   if (Platform.OS === 'android') {
     // For Android emulator use 10.0.2.2, for physical device use your IP
-    return 'http://192.168.1.10:3001/api';
+    return 'http://172.20.53.235:3001/api';
   } else if (Platform.OS === 'ios') {
-    return 'http://192.168.1.10:3001/api';
+    return 'http://172.20.53.235:3001/api';
   }
   return 'http://localhost:3001/api';
 };
@@ -139,6 +139,20 @@ export const userApi = {
   },
 };
 
+// Upload API
+export const uploadApi = {
+  uploadCertificate: async (formData) => {
+    const token = await getToken();
+    const response = await apiClient.post('/upload/upload-certificate', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+        Authorization: token ? `Bearer ${token}` : '',
+      },
+    });
+    return response.data;
+  },
+};
+
 // Auth API
 export const authApi = {
   signIn: async (email, password) => {
@@ -171,6 +185,36 @@ export const authApi = {
   },
 };
 
+// Notification API
+export const notificationApi = {
+  getNotifications: async (page = 1, limit = 20, unreadOnly = false) => {
+    const response = await apiClient.get('/notifications', { 
+      params: { page, limit, unreadOnly } 
+    });
+    return response.data;
+  },
+  getUnreadCount: async () => {
+    const response = await apiClient.get('/notifications/unread-count');
+    return response.data;
+  },
+  markAsRead: async (notificationId) => {
+    const response = await apiClient.put(`/notifications/${notificationId}/read`);
+    return response.data;
+  },
+  markAllAsRead: async () => {
+    const response = await apiClient.put('/notifications/read-all');
+    return response.data;
+  },
+  deleteNotification: async (notificationId) => {
+    const response = await apiClient.delete(`/notifications/${notificationId}`);
+    return response.data;
+  },
+  deleteAllNotifications: async () => {
+    const response = await apiClient.delete('/notifications');
+    return response.data;
+  },
+};
+
 // Combined API service
 export const ApiService = {
   // Campaign
@@ -187,12 +231,23 @@ export const ApiService = {
   getUserStats: userApi.getUserStats,
   getUserId,
   
+  // Upload
+  uploadCertificate: uploadApi.uploadCertificate,
+  
   // Auth
   requestPasswordReset: authApi.requestPasswordReset,
   resetPassword: authApi.resetPassword,
   requestSignupCode: authApi.requestSignupCode,
   verifySignupCode: authApi.verifySignupCode,
   verifyResetCode: authApi.verifyResetCode,
+  
+  // Notifications
+  getNotifications: notificationApi.getNotifications,
+  getUnreadCount: notificationApi.getUnreadCount,
+  markNotificationAsRead: notificationApi.markAsRead,
+  markAllNotificationsAsRead: notificationApi.markAllAsRead,
+  deleteNotification: notificationApi.deleteNotification,
+  deleteAllNotifications: notificationApi.deleteAllNotifications,
 };
 
 export { storage, getToken, getUserId, getApiUrl };

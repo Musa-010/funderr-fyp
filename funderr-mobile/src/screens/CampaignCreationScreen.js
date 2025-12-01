@@ -4,7 +4,7 @@
  * Integrates with backend API and blockchain smart contract
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -20,6 +20,7 @@ import {
   Modal,
   Alert,
   Image,
+  Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -43,13 +44,18 @@ const CampaignCreationScreen = ({ navigation }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('');
-  const [focusedInput, setFocusedInput] = useState('');
   const [showRestrictionModal, setShowRestrictionModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [restrictionReason, setRestrictionReason] = useState('');
   
   // Wallet context
   const { isConnected: walletConnected, walletAddress } = useWallet();
+
+  // Refs for scroll control
+  const scrollViewRef = useRef(null);
+  const titleInputRef = useRef(null);
+  const descriptionInputRef = useRef(null);
+  const goalInputRef = useRef(null);
 
   // Categories
   const categories = [
@@ -361,13 +367,15 @@ const CampaignCreationScreen = ({ navigation }) => {
       </LinearGradient>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
       >
         <ScrollView 
+          ref={scrollViewRef}
           style={styles.scrollView} 
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
         >
           {/* Campaign Image */}
           <View style={styles.section}>
@@ -388,19 +396,18 @@ const CampaignCreationScreen = ({ navigation }) => {
           {/* Title Input */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Campaign Title *</Text>
-            <View style={[
-              styles.inputContainer,
-              focusedInput === 'title' && styles.inputContainerFocused
-            ]}>
+            <View style={styles.inputContainer}>
               <TextInput
+                ref={titleInputRef}
                 style={styles.input}
                 placeholder="Enter a compelling campaign title"
                 placeholderTextColor="#9ca3af"
                 value={title}
                 onChangeText={setTitle}
-                onFocus={() => setFocusedInput('title')}
-                onBlur={() => setFocusedInput('')}
                 maxLength={100}
+                returnKeyType="next"
+                onSubmitEditing={() => descriptionInputRef.current?.focus()}
+                blurOnSubmit={false}
               />
             </View>
             <Text style={styles.inputHint}>{title.length}/100 characters</Text>
@@ -409,19 +416,14 @@ const CampaignCreationScreen = ({ navigation }) => {
           {/* Description Input */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Description *</Text>
-            <View style={[
-              styles.inputContainer,
-              styles.textAreaContainer,
-              focusedInput === 'description' && styles.inputContainerFocused
-            ]}>
+            <View style={[styles.inputContainer, styles.textAreaContainer]}>
               <TextInput
+                ref={descriptionInputRef}
                 style={[styles.input, styles.textArea]}
                 placeholder="Tell people why you're raising funds and how it will make a difference..."
                 placeholderTextColor="#9ca3af"
                 value={description}
                 onChangeText={setDescription}
-                onFocus={() => setFocusedInput('description')}
-                onBlur={() => setFocusedInput('')}
                 multiline
                 numberOfLines={6}
                 textAlignVertical="top"
@@ -434,21 +436,17 @@ const CampaignCreationScreen = ({ navigation }) => {
           {/* Funding Goal Input */}
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Funding Goal (ETH) *</Text>
-            <View style={[
-              styles.currencyInputContainer,
-              focusedInput === 'goal' && styles.inputContainerFocused
-            ]}>
+            <View style={styles.currencyInputContainer}>
               <View style={styles.currencyLabel}>
                 <Text style={styles.currencyText}>Ξ</Text>
               </View>
               <TextInput
+                ref={goalInputRef}
                 style={styles.currencyInput}
                 placeholder="1.5"
                 placeholderTextColor="#9ca3af"
                 value={fundingGoal}
                 onChangeText={setFundingGoal}
-                onFocus={() => setFocusedInput('goal')}
-                onBlur={() => setFocusedInput('')}
                 keyboardType="decimal-pad"
               />
               <Text style={styles.currencySuffix}>ETH</Text>
@@ -467,7 +465,10 @@ const CampaignCreationScreen = ({ navigation }) => {
                     styles.categoryButton,
                     category === cat.id && styles.categoryButtonSelected
                   ]}
-                  onPress={() => setCategory(cat.id)}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setCategory(cat.id);
+                  }}
                 >
                   <Text style={styles.categoryIcon}>{cat.icon}</Text>
                   <Text style={[
@@ -492,7 +493,10 @@ const CampaignCreationScreen = ({ navigation }) => {
                     styles.durationButton,
                     duration === option.value && styles.durationButtonSelected
                   ]}
-                  onPress={() => setDuration(option.value)}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setDuration(option.value);
+                  }}
                 >
                   <Text style={[
                     styles.durationText,
@@ -546,7 +550,10 @@ const CampaignCreationScreen = ({ navigation }) => {
           {/* Submit Button */}
           <TouchableOpacity
             style={[styles.submitButton, isSubmitting && styles.submitButtonDisabled]}
-            onPress={handleSubmit}
+            onPress={() => {
+              Keyboard.dismiss();
+              handleSubmit();
+            }}
             disabled={isSubmitting}
           >
             {isSubmitting ? (
@@ -567,8 +574,8 @@ const CampaignCreationScreen = ({ navigation }) => {
             ℹ️ Your campaign will be reviewed and published within 24 hours
           </Text>
 
-          {/* Spacer */}
-          <View style={{ height: 40 }} />
+          {/* Extra padding for keyboard */}
+          <View style={{ height: 150 }} />
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -711,17 +718,8 @@ const styles = StyleSheet.create({
   inputContainer: {
     backgroundColor: '#ffffff',
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-  },
-  inputContainerFocused: {
-    borderColor: '#14b8a6',
     borderWidth: 2,
-    shadowColor: '#14b8a6',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 3,
+    borderColor: '#e5e7eb',
   },
   input: {
     paddingVertical: 14,
@@ -730,11 +728,12 @@ const styles = StyleSheet.create({
     color: '#1f2937',
   },
   textAreaContainer: {
-    minHeight: 140,
+    height: 150,
   },
   textArea: {
-    minHeight: 140,
+    flex: 1,
     textAlignVertical: 'top',
+    paddingTop: 14,
   },
   inputHint: {
     fontSize: 12,
@@ -747,7 +746,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#ffffff',
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: '#e5e7eb',
   },
   currencyLabel: {
@@ -788,14 +787,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     backgroundColor: '#ffffff',
     borderRadius: 12,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: '#e5e7eb',
     alignItems: 'center',
   },
   categoryButtonSelected: {
     backgroundColor: '#d1fae5',
     borderColor: '#14b8a6',
-    borderWidth: 2,
   },
   categoryIcon: {
     fontSize: 24,
@@ -821,7 +819,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     backgroundColor: '#ffffff',
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: '#e5e7eb',
     margin: 4,
   },

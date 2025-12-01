@@ -13,3 +13,7 @@ export { default as CampaignDetailsScreen } from './CampaignDetailsScreen';
 export { default as ProfileScreen } from './ProfileScreen';
 export { default as DashboardScreen } from './DashboardScreen';
 export { default as CampaignCreationScreen } from './CampaignCreationScreen';
+export { default as CampaignProfileCreationScreen } from './CampaignProfileCreationScreen';
+export { default as DonorProfileCreationScreen } from './DonorProfileCreationScreen';
+export { default as WalletScreen } from './WalletScreen';
+export { default as NotificationsScreen } from './NotificationsScreen';

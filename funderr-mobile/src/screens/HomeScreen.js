@@ -31,6 +31,8 @@ const DRAWER_WIDTH = width * 0.75;
 // Sidebar Menu Items
 const menuItems = [
   { id: 'createFund', label: 'Create Fund', icon: 'add-circle-outline', screen: 'CampaignCreation' },
+  { id: 'wallet', label: 'Wallet', icon: 'wallet-outline', screen: 'Wallet' },
+  { id: 'notifications', label: 'Notifications', icon: 'notifications-outline', screen: 'Notifications' },
   { id: 'profile', label: 'Profile', icon: 'person-outline', screen: 'Profile' },
   { id: 'settings', label: 'Settings', icon: 'settings-outline', screen: 'Settings' },
   { id: 'history', label: 'History', icon: 'time-outline', screen: 'History' },
@@ -188,10 +190,12 @@ const HomeScreen = ({ navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [user, setUser] = useState(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     fetchCampaigns();
     fetchUserData();
+    fetchUnreadNotifications();
   }, []);
 
   const fetchCampaigns = async () => {
@@ -223,6 +227,15 @@ const HomeScreen = ({ navigation }) => {
       }
     } catch (err) {
       console.error('Error fetching user data:', err);
+    }
+  };
+
+  const fetchUnreadNotifications = async () => {
+    try {
+      const data = await ApiService.getUnreadCount();
+      setUnreadCount(data.count || 0);
+    } catch (err) {
+      console.error('Error fetching unread notifications:', err);
     }
   };
 
@@ -290,16 +303,32 @@ const HomeScreen = ({ navigation }) => {
             </View>
           </TouchableOpacity>
           
-          <TouchableOpacity 
-            style={[styles.searchButton, showSearch && styles.searchButtonActive]}
-            onPress={toggleSearch}
-          >
-            <Ionicons 
-              name={showSearch ? "close" : "search"} 
-              size={22} 
-              color={showSearch ? "#ffffff" : "#14b8a6"} 
-            />
-          </TouchableOpacity>
+          <View style={styles.headerRight}>
+            <TouchableOpacity 
+              style={styles.notificationButton}
+              onPress={() => navigation.navigate('Notifications')}
+            >
+              <Ionicons name="notifications-outline" size={22} color="#14b8a6" />
+              {unreadCount > 0 && (
+                <View style={styles.notificationBadge}>
+                  <Text style={styles.notificationBadgeText}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            
+            <TouchableOpacity 
+              style={[styles.searchButton, showSearch && styles.searchButtonActive]}
+              onPress={toggleSearch}
+            >
+              <Ionicons 
+                name={showSearch ? "close" : "search"} 
+                size={22} 
+                color={showSearch ? "#ffffff" : "#14b8a6"} 
+              />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Search Bar */}
@@ -573,6 +602,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
   },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
   menuButton: {
     width: 44,
     height: 44,
@@ -594,6 +628,33 @@ const styles = StyleSheet.create({
   },
   menuLineShort: {
     width: 14,
+  },
+  notificationButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#14b8a6',
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    backgroundColor: '#ef4444',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  notificationBadgeText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
   },
   searchButton: {
     width: 44,

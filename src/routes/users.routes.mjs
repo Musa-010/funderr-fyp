@@ -2,6 +2,7 @@ import express from 'express';
 import User from '../models/User.mjs';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
+import NotificationService from '../services/NotificationService.mjs';
 
 // Load environment variables
 dotenv.config();
@@ -40,6 +41,49 @@ const authenticate = async (req, res, next) => {
     return res.status(401).json({ message: 'Invalid or expired token' });
   }
 };
+
+// ===================== IMPORTANT: Static routes must come BEFORE parameterized routes =====================
+
+// Get pending approvals (Admin only) - MUST be before /:id routes
+router.get('/approvals/pending', authenticate, async (req, res) => {
+  try {
+    // Check if user is admin
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin access required.' });
+    }
+    
+    // Get all users with pending approval status
+    const pendingUsers = await User.find({ 
+      approvalStatus: 'pending',
+      role: 'campaign_creator'
+    }).select('-password').sort({ createdAt: -1 });
+    
+    res.status(200).json(pendingUsers);
+  } catch (error) {
+    console.error('Get pending approvals error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Get all users (Admin only) - MUST be before /:id routes
+router.get('/', authenticate, async (req, res) => {
+  try {
+    // Check if user is admin
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied. Admin access required.' });
+    }
+    
+    // Get all users excluding passwords
+    const users = await User.find({}).select('-password').sort({ createdAt: -1 });
+    
+    res.status(200).json(users);
+  } catch (error) {
+    console.error('Get all users error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// ===================== Parameterized routes below =====================
 
 // Get user stats (donations made, campaigns created, etc.)
 router.get('/:id/stats', authenticate, async (req, res) => {
@@ -144,6 +188,9 @@ router.put('/:id', authenticate, async (req, res) => {
       updatedAt: new Date()
     };
     
+    // Flag to check if we need to notify admins
+    let notifyAdmins = false;
+    
     // If updating organization details for campaign_creator, set approval status to pending
     if (req.user.role === 'campaign_creator' && 
         (otherFields.organizationName || otherFields.organizationDescription || 
@@ -152,6 +199,7 @@ router.put('/:id', authenticate, async (req, res) => {
       updateData.approvedBy = null;
       updateData.approvalDate = null;
       updateData.rejectionReason = null;
+      notifyAdmins = true;
     }
     
     // Update user in database
@@ -165,27 +213,18 @@ router.put('/:id', authenticate, async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
     
+    // Notify admins about new profile pending approval
+    if (notifyAdmins) {
+      try {
+        await NotificationService.notifyNewProfilePending(updatedUser);
+      } catch (notifError) {
+        console.error('Failed to send profile pending notification:', notifError);
+      }
+    }
+    
     res.status(200).json(updatedUser);
   } catch (error) {
     console.error('Update user error:', error);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
-// Get all users (Admin only)
-router.get('/', authenticate, async (req, res) => {
-  try {
-    // Check if user is admin
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Access denied. Admin access required.' });
-    }
-    
-    // Get all users excluding passwords
-    const users = await User.find({}).select('-password').sort({ createdAt: -1 });
-    
-    res.status(200).json(users);
-  } catch (error) {
-    console.error('Get all users error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -261,27 +300,6 @@ router.put('/:id/role', authenticate, async (req, res) => {
   }
 });
 
-// Get pending approvals (Admin only)
-router.get('/approvals/pending', authenticate, async (req, res) => {
-  try {
-    // Check if user is admin
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Access denied. Admin access required.' });
-    }
-    
-    // Get all users with pending approval status
-    const pendingUsers = await User.find({ 
-      approvalStatus: 'pending',
-      role: 'campaign_creator'
-    }).select('-password').sort({ createdAt: -1 });
-    
-    res.status(200).json(pendingUsers);
-  } catch (error) {
-    console.error('Get pending approvals error:', error);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
 // Approve user (Admin only)
 router.put('/:id/approve', authenticate, async (req, res) => {
   try {
@@ -305,6 +323,13 @@ router.put('/:id/approve', authenticate, async (req, res) => {
     
     if (!updatedUser) {
       return res.status(404).json({ message: 'User not found' });
+    }
+    
+    // Send notification to the approved user
+    try {
+      await NotificationService.notifyProfileApproved(updatedUser._id);
+    } catch (notifError) {
+      console.error('Failed to send approval notification:', notifError);
     }
     
     res.status(200).json({ 
@@ -342,6 +367,13 @@ router.put('/:id/reject', authenticate, async (req, res) => {
     
     if (!updatedUser) {
       return res.status(404).json({ message: 'User not found' });
+    }
+    
+    // Send notification to the rejected user
+    try {
+      await NotificationService.notifyProfileRejected(updatedUser._id, reason || 'No reason provided');
+    } catch (notifError) {
+      console.error('Failed to send rejection notification:', notifError);
     }
     
     res.status(200).json({ 
