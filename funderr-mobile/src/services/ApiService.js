@@ -224,6 +224,80 @@ export const authApi = {
   },
 };
 
+// Accountability/Spendings API
+export const accountabilityApi = {
+  // Get spendings for a campaign (public - donors can view)
+  getCampaignSpendings: async (campaignId) => {
+    const response = await apiClient.get(`/campaigns/${campaignId}/spendings`);
+    return response.data;
+  },
+  
+  // Add a spending record (campaign creator only)
+  addSpending: async (campaignId, spendingData) => {
+    const response = await apiClient.post(`/campaigns/${campaignId}/spendings`, spendingData);
+    return response.data;
+  },
+  
+  // Delete a spending record (campaign creator only)
+  deleteSpending: async (campaignId, spendingId) => {
+    const response = await apiClient.delete(`/campaigns/${campaignId}/spendings/${spendingId}`);
+    return response.data;
+  },
+  
+  // Upload spending receipt (image or PDF)
+  uploadSpendingReceipt: async (formData) => {
+    const token = await getToken();
+    const response = await apiClient.post('/upload/spending-receipt', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+        Authorization: token ? `Bearer ${token}` : '',
+      },
+    });
+    return response.data;
+  },
+};
+
+// Notifications API
+export const notificationsApi = {
+  // Get all notifications for the current user
+  getNotifications: async (page = 1, limit = 20, unreadOnly = false) => {
+    const response = await apiClient.get('/notifications', {
+      params: { page, limit, unreadOnly: unreadOnly.toString() }
+    });
+    return response.data;
+  },
+  
+  // Get unread notification count
+  getUnreadCount: async () => {
+    const response = await apiClient.get('/notifications/unread-count');
+    return response.data;
+  },
+  
+  // Mark a notification as read
+  markAsRead: async (notificationId) => {
+    const response = await apiClient.put(`/notifications/${notificationId}/read`);
+    return response.data;
+  },
+  
+  // Mark all notifications as read
+  markAllAsRead: async () => {
+    const response = await apiClient.put('/notifications/read-all');
+    return response.data;
+  },
+  
+  // Delete a notification
+  deleteNotification: async (notificationId) => {
+    const response = await apiClient.delete(`/notifications/${notificationId}`);
+    return response.data;
+  },
+  
+  // Delete all notifications
+  deleteAllNotifications: async () => {
+    const response = await apiClient.delete('/notifications');
+    return response.data;
+  },
+};
+
 // Combined API service
 export const ApiService = {
   // Campaign
@@ -252,6 +326,20 @@ export const ApiService = {
   requestSignupCode: authApi.requestSignupCode,
   verifySignupCode: authApi.verifySignupCode,
   verifyResetCode: authApi.verifyResetCode,
+  
+  // Accountability/Spendings
+  getCampaignSpendings: accountabilityApi.getCampaignSpendings,
+  addSpending: accountabilityApi.addSpending,
+  deleteSpending: accountabilityApi.deleteSpending,
+  uploadSpendingReceipt: accountabilityApi.uploadSpendingReceipt,
+  
+  // Notifications
+  getNotifications: notificationsApi.getNotifications,
+  getUnreadCount: notificationsApi.getUnreadCount,
+  markNotificationAsRead: notificationsApi.markAsRead,
+  markAllNotificationsAsRead: notificationsApi.markAllAsRead,
+  deleteNotification: notificationsApi.deleteNotification,
+  deleteAllNotifications: notificationsApi.deleteAllNotifications,
 };
 
 export { storage, getToken, getUserId, getApiUrl };

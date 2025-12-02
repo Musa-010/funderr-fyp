@@ -108,7 +108,9 @@ const SidebarDrawer = ({ visible, onClose, navigation, user, userRole, onLogout 
     // Handle each settings submenu item
     switch (subItem.id) {
       case 'notifications':
-        Alert.alert('Notifications', 'Push notification settings will be available in a future update.');
+        onClose();
+        setSettingsExpanded(false);
+        setTimeout(() => navigation.navigate('Notifications'), 300);
         break;
       case 'security':
         Alert.alert('Security & Privacy', 'Security settings including password change and 2FA will be available soon.');
@@ -279,14 +281,28 @@ const HomeScreen = ({ navigation }) => {
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState(null);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   // Fetch campaigns when screen comes into focus (refreshes after donation)
   useFocusEffect(
     useCallback(() => {
       fetchCampaigns();
       fetchUserData();
+      fetchUnreadNotifications();
     }, [])
   );
+
+  // Fetch unread notification count
+  const fetchUnreadNotifications = async () => {
+    try {
+      const response = await ApiService.getUnreadCount();
+      if (response.success) {
+        setUnreadNotifications(response.unreadCount);
+      }
+    } catch (error) {
+      console.error('Error fetching unread notifications:', error);
+    }
+  };
 
   const fetchCampaigns = async () => {
     try {
@@ -388,16 +404,34 @@ const HomeScreen = ({ navigation }) => {
             </View>
           </TouchableOpacity>
           
-          <TouchableOpacity 
-            style={[styles.searchButton, showSearch && styles.searchButtonActive]}
-            onPress={toggleSearch}
-          >
-            <Ionicons 
-              name={showSearch ? "close" : "search"} 
-              size={22} 
-              color={showSearch ? "#ffffff" : "#14b8a6"} 
-            />
-          </TouchableOpacity>
+          <View style={styles.headerRightActions}>
+            {/* Notification Bell */}
+            <TouchableOpacity 
+              style={styles.notificationButton}
+              onPress={() => navigation.navigate('Notifications')}
+            >
+              <Ionicons name="notifications-outline" size={22} color="#14b8a6" />
+              {unreadNotifications > 0 && (
+                <View style={styles.notificationBadge}>
+                  <Text style={styles.notificationBadgeText}>
+                    {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            
+            {/* Search Button */}
+            <TouchableOpacity 
+              style={[styles.searchButton, showSearch && styles.searchButtonActive]}
+              onPress={toggleSearch}
+            >
+              <Ionicons 
+                name={showSearch ? "close" : "search"} 
+                size={22} 
+                color={showSearch ? "#ffffff" : "#14b8a6"} 
+              />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Search Bar */}
@@ -715,6 +749,37 @@ const styles = StyleSheet.create({
   },
   menuLineShort: {
     width: 14,
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  notificationButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(20, 184, 166, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+    position: 'relative',
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    backgroundColor: '#ef4444',
+    borderRadius: 10,
+    minWidth: 18,
+    height: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  notificationBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '700',
   },
   searchButton: {
     width: 44,

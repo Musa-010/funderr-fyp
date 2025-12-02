@@ -16,3 +16,8 @@ export { default as CampaignCreationScreen } from './CampaignCreationScreen';
 export { default as CampaignProfileCreationScreen } from './CampaignProfileCreationScreen';
 export { default as DonorProfileCreationScreen } from './DonorProfileCreationScreen';
 export { default as WalletScreen } from './WalletScreen';
+export { default as WithdrawFundsScreen } from './WithdrawFundsScreen';
+export { default as HistoryScreen } from './HistoryScreen';
+export { default as HelpScreen } from './HelpScreen';
+export { default as AccountabilityScreen } from './AccountabilityScreen';
+export { default as NotificationsScreen } from './NotificationsScreen';

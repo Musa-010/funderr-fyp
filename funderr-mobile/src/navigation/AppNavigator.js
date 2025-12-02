@@ -30,6 +30,8 @@ import WalletScreen from '../screens/WalletScreen';
 import WithdrawFundsScreen from '../screens/WithdrawFundsScreen';
 import HistoryScreen from '../screens/HistoryScreen';
 import HelpScreen from '../screens/HelpScreen';
+import AccountabilityScreen from '../screens/AccountabilityScreen';
+import NotificationsScreen from '../screens/NotificationsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -111,6 +113,8 @@ const AppNavigator = () => {
         <Stack.Screen name="WithdrawFunds" component={WithdrawFundsScreen} />
         <Stack.Screen name="History" component={HistoryScreen} />
         <Stack.Screen name="Help" component={HelpScreen} />
+        <Stack.Screen name="Accountability" component={AccountabilityScreen} />
+        <Stack.Screen name="Notifications" component={NotificationsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );

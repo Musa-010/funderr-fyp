@@ -13,10 +13,12 @@ const notificationSchema = new mongoose.Schema({
     enum: [
       // Donor notifications
       'NEW_CAMPAIGN',
+      'NEW_CAMPAIGN_FROM_CREATOR',  // New: Campaign from a creator the donor has donated to before
       'DONATION_SUCCESS',
       'CAMPAIGN_GOAL_REACHED',
       'CAMPAIGN_ENDING_SOON',
       'CAMPAIGN_UPDATE',
+      'SPENDING_ADDED',  // New: Campaign creator added a spending record
       
       // Campaign creator notifications
       'PROFILE_APPROVED',

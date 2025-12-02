@@ -4,6 +4,7 @@ import User from '../models/User.mjs';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import blockchainService from '../services/BlockchainService.mjs';
+import NotificationService from '../services/NotificationService.mjs';
 
 dotenv.config();
 const router = express.Router();
@@ -207,6 +208,20 @@ router.put('/:id/approve', authenticate, requireAdmin, async (req, res) => {
     campaign.approvedBy = req.user._id;
     await campaign.save();
     
+    // Send notifications about campaign approval
+    try {
+      // Notify campaign creator about approval
+      await NotificationService.notifyCampaignApproved(campaign);
+      // Notify all donors about the new campaign
+      await NotificationService.notifyNewCampaign(campaign);
+      // Notify previous donors of this creator about their new campaign
+      const creator = await User.findById(campaign.creatorId);
+      const creatorName = creator?.name || creator?.email || 'A creator';
+      await NotificationService.notifyPreviousDonorsOfNewCampaign(campaign, creatorName);
+    } catch (notifError) {
+      console.error('Error sending campaign approval notifications:', notifError);
+    }
+    
     res.status(200).json({
       success: true,
       message: blockchainResult.success 
@@ -237,6 +252,13 @@ router.put('/:id/reject', authenticate, requireAdmin, async (req, res) => {
       { new: true }
     );
     if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    
+    // Send notification to campaign creator about rejection
+    try {
+      await NotificationService.notifyCampaignRejected(campaign, reason);
+    } catch (notifError) {
+      console.error('Error sending campaign rejection notification:', notifError);
+    }
     
     res.status(200).json(campaign);
   } catch (error) {
@@ -353,6 +375,18 @@ router.post('/:id/spendings', authenticate, async (req, res) => {
     campaign.spendings.push(spending);
     await campaign.save();
     
+    // Notify donors about the new spending record
+    try {
+      const donorIds = campaign.contributors
+        .map(c => c.userId)
+        .filter(id => id);
+      if (donorIds.length > 0) {
+        await NotificationService.notifySpendingAdded(campaign, spending, donorIds);
+      }
+    } catch (notifError) {
+      console.error('Error sending spending notification:', notifError);
+    }
+    
     res.status(201).json({
       message: 'Spending record added successfully',
       spending: campaign.spendings[campaign.spendings.length - 1],
@@ -447,6 +481,40 @@ router.post('/:id/donate', authenticate, async (req, res) => {
     }
     
     await campaign.save();
+    
+    // Send notifications
+    try {
+      // Get donor name if available
+      const donorName = req.user ? (req.user.name || req.user.email) : 'Anonymous';
+      
+      // Notify campaign creator about new donation
+      await NotificationService.notifyNewDonation(campaign, donation, donorName);
+      
+      // Notify donor about successful donation
+      if (req.user) {
+        await NotificationService.notifyDonationSuccess(req.user._id, donation, campaign);
+      }
+      
+      // Check for milestones (25%, 50%, 75%, 100%)
+      const percentageReached = (campaign.amountRaised / campaign.goal) * 100;
+      const milestones = [25, 50, 75, 100];
+      const previousPercentage = ((campaign.amountRaised - amount) / campaign.goal) * 100;
+      
+      for (const milestone of milestones) {
+        if (percentageReached >= milestone && previousPercentage < milestone) {
+          await NotificationService.notifyMilestoneReached(campaign, milestone);
+          
+          // If goal reached, notify all donors
+          if (milestone === 100) {
+            const donorIds = campaign.contributors.map(c => c.userId).filter(id => id);
+            await NotificationService.notifyCampaignGoalReached(campaign, donorIds);
+          }
+          break; // Only trigger one milestone notification at a time
+        }
+      }
+    } catch (notifError) {
+      console.error('Error sending donation notifications:', notifError);
+    }
     
     res.status(201).json({
       message: 'Donation recorded successfully',

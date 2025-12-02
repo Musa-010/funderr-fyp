@@ -393,6 +393,88 @@ class NotificationService {
       console.error('Error broadcasting system message:', error);
     }
   }
+  
+  // ==================== SPENDING/ACCOUNTABILITY NOTIFICATIONS ====================
+  
+  /**
+   * Notify donors when a campaign creator adds a spending record
+   */
+  static async notifySpendingAdded(campaign, spending, donorIds) {
+    try {
+      if (!donorIds || donorIds.length === 0) {
+        console.log('No donors to notify about spending');
+        return;
+      }
+      
+      const notifications = donorIds.map(donorId => ({
+        userId: donorId,
+        type: 'SPENDING_ADDED',
+        title: '📋 Spending Update',
+        message: `"${campaign.title}" has added a new spending record: ${spending.description} (${spending.amount} ETH)`,
+        icon: '📋',
+        data: {
+          campaignId: campaign._id,
+          donationAmount: spending.amount
+        },
+        actionUrl: `/campaign/${campaign._id}`
+      }));
+      
+      await Notification.insertMany(notifications);
+      console.log(`Notified ${donorIds.length} donors about spending update for ${campaign.title}`);
+    } catch (error) {
+      console.error('Error notifying spending added:', error);
+    }
+  }
+  
+  /**
+   * Notify previous donors when a campaign creator launches a new campaign
+   * This notifies donors who have donated to ANY campaign by this creator before
+   */
+  static async notifyPreviousDonorsOfNewCampaign(campaign, creatorName) {
+    try {
+      // Import Campaign model dynamically to avoid circular dependency
+      const Campaign = (await import('../models/Campaign.mjs')).default;
+      
+      // Find all campaigns by this creator
+      const creatorCampaigns = await Campaign.find({ creatorId: campaign.creatorId });
+      
+      // Collect unique donor IDs from all campaigns
+      const donorIdSet = new Set();
+      for (const c of creatorCampaigns) {
+        if (c.contributors && c.contributors.length > 0) {
+          for (const contributor of c.contributors) {
+            if (contributor.userId) {
+              donorIdSet.add(contributor.userId.toString());
+            }
+          }
+        }
+      }
+      
+      if (donorIdSet.size === 0) {
+        console.log('No previous donors to notify about new campaign');
+        return;
+      }
+      
+      const donorIds = Array.from(donorIdSet);
+      
+      const notifications = donorIds.map(donorId => ({
+        userId: donorId,
+        type: 'NEW_CAMPAIGN_FROM_CREATOR',
+        title: '🆕 New Campaign from Creator You Supported!',
+        message: `${creatorName || 'A creator you supported'} has launched a new campaign: "${campaign.title}". Check it out!`,
+        icon: '🆕',
+        data: {
+          campaignId: campaign._id
+        },
+        actionUrl: `/campaign/${campaign._id}`
+      }));
+      
+      await Notification.insertMany(notifications);
+      console.log(`Notified ${donorIds.length} previous donors about new campaign from creator: ${campaign.title}`);
+    } catch (error) {
+      console.error('Error notifying previous donors of new campaign:', error);
+    }
+  }
 }
 
 export default NotificationService;

@@ -24,6 +24,8 @@ import {
   Clipboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../services/ApiService';
 import { useWallet } from '../context/WalletContext';
@@ -69,6 +71,10 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
   const [donationAmount, setDonationAmount] = useState('');
   const [donationStep, setDonationStep] = useState('amount'); // 'amount', 'confirm', 'processing', 'confirming', 'success', 'error'
   const [donationTxHash, setDonationTxHash] = useState(null);
+  
+  // Ownership state for accountability feature
+  const [isOwner, setIsOwner] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState(null);
 
   // ============ WATCH TRANSACTION STATUS (Professional Flow) ============
   useEffect(() => {
@@ -196,6 +202,54 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
     }
   }, []);
 
+  // Check if current user is the campaign owner
+  useEffect(() => {
+    const checkOwnership = async () => {
+      try {
+        const userId = await AsyncStorage.getItem('userId');
+        const profileData = await AsyncStorage.getItem('userProfile');
+        
+        let currentUserOwnerId = null;
+        if (userId) {
+          currentUserOwnerId = userId;
+        } else if (profileData) {
+          const profile = JSON.parse(profileData);
+          currentUserOwnerId = profile._id || profile.id;
+        }
+        
+        setCurrentUserId(currentUserOwnerId);
+        
+        if (campaign && currentUserOwnerId) {
+          // Check all possible creator ID fields from the campaign
+          // The campaign model uses creatorId, but API might populate it as creator
+          // Convert to string for comparison since MongoDB ObjectIds may be objects
+          let campaignOwnerId = 
+            campaign.creatorId?._id || 
+            campaign.creatorId?.id || 
+            campaign.creatorId ||
+            campaign.creator?._id || 
+            campaign.creator?.id || 
+            campaign.creator;
+          
+          // Convert to string for proper comparison
+          const ownerIdStr = String(campaignOwnerId || '');
+          const userIdStr = String(currentUserOwnerId || '');
+          
+          console.log('[Accountability] Current user ID:', userIdStr);
+          console.log('[Accountability] Campaign owner ID:', ownerIdStr);
+          console.log('[Accountability] Is owner:', userIdStr === ownerIdStr);
+          
+          setIsOwner(userIdStr === ownerIdStr && userIdStr !== '');
+        }
+      } catch (error) {
+        console.log('Error checking ownership:', error);
+        setIsOwner(false);
+      }
+    };
+    
+    checkOwnership();
+  }, [campaign]);
+
   // Handle refresh
   const onRefresh = useCallback(async () => {
     const targetId = passedId || campaign?._id || initialCampaign?._id;
@@ -224,6 +278,14 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
     } catch (error) {
       console.error('Error sharing:', error);
     }
+  };
+
+  // Navigate to accountability screen
+  const handleViewAccountability = () => {
+    navigation.navigate('Accountability', {
+      campaign: campaign,
+      isOwner: isOwner,
+    });
   };
 
   // Handle donate
@@ -745,6 +807,33 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
           </View>
           {/* ============ END BLOCKCHAIN INFO SECTION ============ */}
         </View>
+
+        {/* ============ ACCOUNTABILITY SECTION ============ */}
+        <View style={styles.accountabilitySection}>
+          <TouchableOpacity
+            style={styles.accountabilityButton}
+            onPress={handleViewAccountability}
+            activeOpacity={0.8}
+          >
+            <LinearGradient
+              colors={isOwner ? ['#f97316', '#ea580c'] : ['#10b981', '#059669']}
+              style={styles.accountabilityGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+            >
+              <MaterialIcons 
+                name={isOwner ? 'cloud-upload' : 'receipt-long'} 
+                size={22} 
+                color="#fff" 
+              />
+              <Text style={styles.accountabilityButtonText}>
+                {isOwner ? 'Upload Accountability' : 'View Accountability'}
+              </Text>
+              <Ionicons name="chevron-forward" size={20} color="#fff" />
+            </LinearGradient>
+          </TouchableOpacity>
+        </View>
+        {/* ============ END ACCOUNTABILITY SECTION ============ */}
 
         {/* Spacer for button */}
         <View style={{ height: 100 }} />
@@ -1863,6 +1952,35 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#059669',
+  },
+  // ============ ACCOUNTABILITY STYLES ============
+  accountabilitySection: {
+    marginHorizontal: 20,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  accountabilityButton: {
+    borderRadius: 12,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  accountabilityGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    gap: 10,
+  },
+  accountabilityButtonText: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#ffffff',
   },
 });
 
