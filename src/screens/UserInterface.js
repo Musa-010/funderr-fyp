@@ -26,6 +26,7 @@ import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import * as Animatable from 'react-native-animatable';
 import { donate, getContract, donateToContract, withdrawFromContract, getCampaignRaised } from '../blockchain/contract';
+import TransactionModal from '../components/TransactionModal';
 
 const CROWDFUNDING_QUOTE =
   'Small contributions create extraordinary change';
@@ -205,6 +206,13 @@ const UserInterface = ({ navigation }) => {
   const [ethersProvider, setEthersProvider] = useState(null);
   const [ethersSigner, setEthersSigner] = useState(null);
   const [signedMessage, setSignedMessage] = useState(null);
+  // Transaction modal states (like mobile app)
+  const [txModalVisible, setTxModalVisible] = useState(false);
+  const [txStatus, setTxStatus] = useState('waiting'); // waiting, confirming, success, error
+  const [txHash, setTxHash] = useState(null);
+  const [txError, setTxError] = useState(null);
+  const [txAmount, setTxAmount] = useState('');
+  const [txCampaignTitle, setTxCampaignTitle] = useState('');
   // Extract the route name to determine which tab we're on
   const activeRoute = useRoute();
   // Listen for navigation params to trigger campaign refresh
@@ -947,7 +955,25 @@ const UserInterface = ({ navigation }) => {
     console.log("📋 Confirmation modal state set to true");
   };
 
-  // Actual donation execution after confirmation
+  // Handle closing the transaction modal
+  const handleTxModalClose = () => {
+    setTxModalVisible(false);
+    
+    // If successful, close the donate modal too and refresh
+    if (txStatus === 'success') {
+      setShowCampaignModal(false);
+      setDonateAmount('');
+    }
+    
+    // Reset states after a short delay
+    setTimeout(() => {
+      setTxStatus('waiting');
+      setTxHash(null);
+      setTxError(null);
+    }, 300);
+  };
+
+  // Actual donation execution after confirmation with TransactionModal
   const handleDonateConfirmed = async () => {
     console.log("💰 Donation confirmed, executing transaction...");
     setShowDonationConfirm(false);
@@ -956,11 +982,21 @@ const UserInterface = ({ navigation }) => {
     const campaignId = selectedCampaign._id || selectedCampaign.id;
     const campaignContractAddress = selectedCampaign.campaignContractAddress;
 
+    // Store for modal display
+    setTxAmount(amt.toString());
+    setTxCampaignTitle(selectedCampaign?.title || 'Campaign');
+
     // Try blockchain donation first (if wallet connected and on web)
     let blockchainTxHash = null;
     let blockchainSuccess = false;
 
     if (typeof window !== 'undefined' && window.ethereum && walletConnected && ethersSigner) {
+      // Show transaction modal with waiting state
+      setTxModalVisible(true);
+      setTxStatus('waiting');
+      setTxHash(null);
+      setTxError(null);
+
       try {
         console.log("🔗 Web platform detected with wallet connection");
         console.log("Wallet address:", walletAddress);
@@ -979,18 +1015,12 @@ const UserInterface = ({ navigation }) => {
         
         if (network.chainId !== 11155111n) {
           console.warn("⚠️ Not on Sepolia! Current chainId:", network.chainId);
-          Alert.alert('Wrong Network', `Please switch to Sepolia testnet. You are on chain ${network.chainId}.`);
-          setMessage(`❌ Wrong network! Please switch to Sepolia (11155111). Current: ${network.chainId}`);
-          setMessageType('error');
-          return;
+          throw new Error(`Wrong network! Please switch to Sepolia testnet. Current chain: ${network.chainId}`);
         }
         
         console.log("✅ Network verified: Sepolia");
 
-        setMessage('Processing blockchain donation...');
-        setMessageType('info');
-
-        let receipt;
+        let tx;
         
         // FACTORY PATTERN: Use campaign contract address if available
         if (campaignContractAddress && campaignContractAddress.startsWith('0x')) {
@@ -998,8 +1028,8 @@ const UserInterface = ({ navigation }) => {
           console.log("📝 Donation amount:", amt, "ETH");
           
           // Use donateToContract which calls the campaign's donateSimple() function
-          receipt = await donateToContract(ethersSigner, campaignContractAddress, amt);
-          console.log("📦 Receipt received from contract donation:", receipt);
+          tx = await donateToContract(ethersSigner, campaignContractAddress, amt);
+          console.log("📦 Transaction submitted:", tx);
         } else {
           // Legacy fallback: Use campaign ID (old Funderr.sol contract)
           console.warn("⚠️ No contract address found, using legacy donation method");
@@ -1010,22 +1040,26 @@ const UserInterface = ({ navigation }) => {
             throw new Error(`Invalid campaign ID: ${campaignId}`);
           }
           
-          receipt = await donate(ethersSigner, campaignNumber, amt);
-          console.log("📦 Receipt received from legacy donation:", receipt);
+          tx = await donate(ethersSigner, campaignNumber, amt);
+          console.log("📦 Transaction submitted (legacy):", tx);
         }
         
-        if (!receipt) {
-          throw new Error("No transaction receipt returned from donate function");
+        if (!tx) {
+          throw new Error("No transaction returned from donate function");
         }
 
-        // Extract hash from receipt (added by contract.js)
-        blockchainTxHash = receipt.hash || receipt.transactionHash;
+        // Extract hash from transaction
+        blockchainTxHash = tx.hash || tx.transactionHash;
         console.log("🔍 Transaction hash extracted:", blockchainTxHash);
         
-        if (!blockchainTxHash) {
-          console.warn("⚠️ No transaction hash found in receipt");
-          blockchainTxHash = 'pending';
-        }
+        // Update modal to confirming state with tx hash
+        setTxHash(blockchainTxHash);
+        setTxStatus('confirming');
+        console.log("⏳ Waiting for blockchain confirmation...");
+        
+        // Wait for transaction confirmation
+        const receipt = await tx.wait();
+        console.log("✅ Transaction confirmed!", receipt);
         
         blockchainSuccess = true;
         
@@ -1033,32 +1067,37 @@ const UserInterface = ({ navigation }) => {
         console.log('Transaction hash:', blockchainTxHash);
         console.log('Block number:', receipt.blockNumber);
         
+        // Show success state in modal
+        setTxStatus('success');
         setMessage(`✅ Donation sent! Tx: ${blockchainTxHash?.substring(0, 10)}...`);
         setMessageType('success');
         
-        // Show success alert with Etherscan link
-        if (Platform.OS === 'web') {
-          const etherscanUrl = `https://sepolia.etherscan.io/tx/${blockchainTxHash}`;
-          window.alert(`✅ Donation Successful!\n\nYour ${amt} ETH donation has been sent to the campaign.\n\nTransaction Hash: ${blockchainTxHash}\n\nView on Etherscan: ${etherscanUrl}`);
-        } else {
-          Alert.alert(
-            '✅ Donation Successful!',
-            `Your ${amt} ETH donation has been sent.\n\nTx: ${blockchainTxHash?.substring(0, 20)}...`
-          );
-        }
       } catch (blockchainErr) {
         console.error('❌ Blockchain donation failed:', blockchainErr);
         console.error('Error message:', blockchainErr.message);
         console.error('Error code:', blockchainErr.code);
         
-        setMessage(`⚠️ Blockchain error: ${blockchainErr.message}`);
-        setMessageType('warning');
+        // Parse error message
+        let errorMessage = 'Transaction failed. Please try again.';
         
-        Alert.alert(
-          'Blockchain Transaction Failed',
-          `Error: ${blockchainErr.message}\n\nBackend donation will still be recorded.`,
-          [{ text: 'OK' }]
-        );
+        if (blockchainErr.code === 4001 || blockchainErr.code === 'ACTION_REJECTED') {
+          errorMessage = 'Transaction was rejected in MetaMask.';
+        } else if (blockchainErr.code === -32603) {
+          errorMessage = 'Insufficient funds for this transaction.';
+        } else if (blockchainErr.message?.includes('insufficient funds')) {
+          errorMessage = 'Insufficient funds in your wallet.';
+        } else if (blockchainErr.message?.includes('user rejected')) {
+          errorMessage = 'Transaction was cancelled.';
+        } else if (blockchainErr.message) {
+          errorMessage = blockchainErr.message.length > 100 
+            ? blockchainErr.message.substring(0, 100) + '...' 
+            : blockchainErr.message;
+        }
+        
+        setTxError(errorMessage);
+        setTxStatus('error');
+        setMessage(`⚠️ Blockchain error: ${errorMessage}`);
+        setMessageType('warning');
       }
     } else {
       console.log("ℹ️ Skipping blockchain (not web or wallet not connected)");
@@ -1757,6 +1796,18 @@ const UserInterface = ({ navigation }) => {
         </View>
       )}
 
+      {/* Transaction Status Modal (like mobile app) */}
+      <TransactionModal
+        visible={txModalVisible}
+        status={txStatus}
+        txHash={txHash}
+        error={txError}
+        amount={txAmount}
+        campaignTitle={txCampaignTitle}
+        onClose={handleTxModalClose}
+        type="donation"
+      />
+
       {/* Spendings/Accountability Modal */}
       {showSpendingsModal && selectedCampaign && (
         <View style={styles.modalBackdrop}>
@@ -2164,6 +2215,23 @@ const UserInterface = ({ navigation }) => {
                   onPress={() => navigation.navigate('AdminPortal')}
                 >
                   <Ionicons name="shield-checkmark" size={22} color="#6b7280" />
+                </TouchableOpacity>
+              )}
+              
+              {/* Withdraw Funds Button - Only for Campaign Creators */}
+              {userRole === 'campaign_creator' && (
+                <TouchableOpacity
+                  style={styles.headerIconButton}
+                  onPress={() => navigation.navigate('WithdrawFunds')}
+                >
+                  <LinearGradient
+                    colors={['#f59e0b', '#d97706']}
+                    style={styles.headerIconGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                  >
+                    <Ionicons name="cash-outline" size={22} color="#fff" />
+                  </LinearGradient>
                 </TouchableOpacity>
               )}
               

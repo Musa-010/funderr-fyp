@@ -19,6 +19,7 @@ import UserInterface from '../screens/UserInterface';
 import ForgotPasswordScreen from '../screens/ForgotPasswordScreen';
 import AdminPortalScreen from '../screens/AdminPortalScreen';
 import ExploreCampaigns from '../screens/ExploreCampaigns';
+import WithdrawFundsScreen from '../screens/WithdrawFundsScreen';
 
 // Create navigation stacks
 const Stack = createNativeStackNavigator();
@@ -31,6 +32,7 @@ const MainTabNavigator = () => {
       <Stack.Screen name="UserInterface" component={UserInterface} />
       <Stack.Screen name="CampaignCreation" component={CampaignCreationScreen} />
       <Stack.Screen name="AdminPortal" component={AdminPortalScreen} options={{ title: 'Admin Portal' }} />
+      <Stack.Screen name="WithdrawFunds" component={WithdrawFundsScreen} options={{ title: 'Withdraw Funds' }} />
     </Stack.Navigator>
   );
 };
