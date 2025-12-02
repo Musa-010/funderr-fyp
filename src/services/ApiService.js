@@ -448,4 +448,44 @@ export class ApiService {
       throw error;
     }
   }
+
+  // ===================== WITHDRAWAL METHODS =====================
+
+  // Get withdrawal status for a campaign (campaign creator only)
+  static async getWithdrawalStatus(campaignId) {
+    try {
+      const response = await api.get(`/campaigns/${campaignId}/withdraw-status`);
+      return response.data;
+    } catch (error) {
+      console.error('Get withdrawal status error:', error);
+      throw error;
+    }
+  }
+
+  // Get blockchain info for a campaign
+  static async getCampaignBlockchainInfo(campaignId) {
+    try {
+      const response = await api.get(`/campaigns/${campaignId}/blockchain`);
+      return response.data;
+    } catch (error) {
+      console.error('Get campaign blockchain info error:', error);
+      throw error;
+    }
+  }
+
+  // Get creator's campaigns with withdrawal status
+  static async getMyCampaignsForWithdrawal() {
+    try {
+      const userId = await AuthService.getUserId();
+      if (!userId) {
+        throw new Error('User not authenticated');
+      }
+      const campaigns = await this.getUserCampaigns(userId);
+      // Filter only approved campaigns with contract address
+      return campaigns.filter(c => c.status === 'approved' && c.campaignContractAddress);
+    } catch (error) {
+      console.error('Get my campaigns for withdrawal error:', error);
+      throw error;
+    }
+  }
 }

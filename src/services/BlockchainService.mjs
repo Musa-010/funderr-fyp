@@ -661,6 +661,20 @@ class BlockchainService {
       platformWallet: this.wallet?.address || null,
     };
   }
+
+  /**
+   * Get factory contract balance
+   */
+  async getContractBalance() {
+    try {
+      if (!this.provider || !this.factoryAddress) return '0';
+      const balance = await this.provider.getBalance(this.factoryAddress);
+      return ethers.formatEther(balance);
+    } catch (error) {
+      console.error('Error getting contract balance:', error.message);
+      return '0';
+    }
+  }
 }
 
 // Create and export singleton instance

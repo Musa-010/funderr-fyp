@@ -659,4 +659,84 @@ router.get('/blockchain/info', async (req, res) => {
   }
 });
 
+// Get withdrawal status for a campaign
+router.get('/:id/withdraw-status', authenticate, async (req, res) => {
+  try {
+    const campaign = await Campaign.findById(req.params.id);
+    if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
+    
+    // Verify the user is the campaign creator
+    if (campaign.creatorId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'Only the campaign creator can check withdrawal status' });
+    }
+    
+    // Check blockchain status if contract address exists
+    let blockchainStatus = {
+      canWithdraw: false,
+      reason: 'Campaign not deployed to blockchain',
+      balance: '0',
+      raised: '0',
+      withdrawn: false,
+    };
+    
+    if (campaign.campaignContractAddress && blockchainService.isReady()) {
+      try {
+        const campaignData = await blockchainService.getCampaignFromBlockchain(campaign.campaignContractAddress);
+        const balance = await blockchainService.getCampaignBalance(campaign.campaignContractAddress);
+        
+        if (campaignData.success) {
+          const data = campaignData.data;
+          const goalReached = parseFloat(data.raised) >= parseFloat(data.goal);
+          const deadlinePassed = new Date(data.deadline) < new Date();
+          const canWithdraw = (goalReached || deadlinePassed) && !data.withdrawn && parseFloat(balance) > 0;
+          
+          let reason = '';
+          if (data.withdrawn) {
+            reason = 'Funds already withdrawn';
+          } else if (parseFloat(balance) <= 0) {
+            reason = 'No funds to withdraw';
+          } else if (!goalReached && !deadlinePassed) {
+            reason = 'Campaign goal not reached and deadline not passed';
+          } else {
+            reason = canWithdraw ? 'Ready to withdraw' : 'Cannot withdraw yet';
+          }
+          
+          blockchainStatus = {
+            canWithdraw,
+            reason,
+            balance: balance,
+            raised: data.raised,
+            goal: data.goal,
+            withdrawn: data.withdrawn,
+            active: data.active,
+            deadline: data.deadline,
+            goalReached,
+            deadlinePassed,
+            contractAddress: campaign.campaignContractAddress,
+            explorerUrl: blockchainService.getAddressUrl(campaign.campaignContractAddress),
+          };
+        }
+      } catch (error) {
+        console.error('Error checking blockchain status:', error);
+        blockchainStatus.reason = 'Error checking blockchain: ' + error.message;
+      }
+    }
+    
+    res.json({
+      success: true,
+      campaign: {
+        id: campaign._id,
+        title: campaign.title,
+        status: campaign.status,
+        walletAddress: campaign.walletAddress,
+        campaignContractAddress: campaign.campaignContractAddress,
+      },
+      blockchain: blockchainStatus,
+    });
+  } catch (error) {
+    console.error('Error getting withdrawal status:', error);
+    res.status(500).json({ message: 'Error getting withdrawal status', error: error.message });
+  }
+});
+
 export default router;

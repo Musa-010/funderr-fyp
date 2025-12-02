@@ -25,7 +25,7 @@ import { ApiService } from '../services/ApiService';
 import { Ionicons, MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import * as Animatable from 'react-native-animatable';
-import { donate, getContract } from '../blockchain/contract';
+import { donate, getContract, donateToContract, withdrawFromContract, getCampaignRaised } from '../blockchain/contract';
 
 const CROWDFUNDING_QUOTE =
   'Small contributions create extraordinary change';
@@ -954,6 +954,7 @@ const UserInterface = ({ navigation }) => {
     
     const amt = Number(donateAmount);
     const campaignId = selectedCampaign._id || selectedCampaign.id;
+    const campaignContractAddress = selectedCampaign.campaignContractAddress;
 
     // Try blockchain donation first (if wallet connected and on web)
     let blockchainTxHash = null;
@@ -965,6 +966,7 @@ const UserInterface = ({ navigation }) => {
         console.log("Wallet address:", walletAddress);
         console.log("Provider exists:", !!ethersProvider);
         console.log("Signer exists:", !!ethersSigner);
+        console.log("Campaign contract address:", campaignContractAddress);
         
         // Verify wallet is on Sepolia before attempting donation
         if (!ethersProvider) {
@@ -987,19 +989,30 @@ const UserInterface = ({ navigation }) => {
 
         setMessage('Processing blockchain donation...');
         setMessageType('info');
-        
-        // Convert campaignId to number if it's a string
-        const campaignNumber = typeof campaignId === 'string' ? parseInt(campaignId, 10) : campaignId;
-        console.log("📝 Campaign number (for blockchain):", campaignNumber);
-        console.log("📝 Donation amount (for blockchain):", amt);
-        
-        if (isNaN(campaignNumber)) {
-          throw new Error(`Invalid campaign ID: ${campaignId}`);
-        }
 
-        console.log("🚀 Calling blockchain donate function...");
-        const receipt = await donate(ethersSigner, campaignNumber, amt);
-        console.log("📦 Receipt received:", receipt);
+        let receipt;
+        
+        // FACTORY PATTERN: Use campaign contract address if available
+        if (campaignContractAddress && campaignContractAddress.startsWith('0x')) {
+          console.log("🏭 Using Factory Pattern - donating to campaign contract:", campaignContractAddress);
+          console.log("📝 Donation amount:", amt, "ETH");
+          
+          // Use donateToContract which calls the campaign's donateSimple() function
+          receipt = await donateToContract(ethersSigner, campaignContractAddress, amt);
+          console.log("📦 Receipt received from contract donation:", receipt);
+        } else {
+          // Legacy fallback: Use campaign ID (old Funderr.sol contract)
+          console.warn("⚠️ No contract address found, using legacy donation method");
+          const campaignNumber = typeof campaignId === 'string' ? parseInt(campaignId, 10) : campaignId;
+          console.log("📝 Campaign number (legacy):", campaignNumber);
+          
+          if (isNaN(campaignNumber)) {
+            throw new Error(`Invalid campaign ID: ${campaignId}`);
+          }
+          
+          receipt = await donate(ethersSigner, campaignNumber, amt);
+          console.log("📦 Receipt received from legacy donation:", receipt);
+        }
         
         if (!receipt) {
           throw new Error("No transaction receipt returned from donate function");
@@ -1022,6 +1035,17 @@ const UserInterface = ({ navigation }) => {
         
         setMessage(`✅ Donation sent! Tx: ${blockchainTxHash?.substring(0, 10)}...`);
         setMessageType('success');
+        
+        // Show success alert with Etherscan link
+        if (Platform.OS === 'web') {
+          const etherscanUrl = `https://sepolia.etherscan.io/tx/${blockchainTxHash}`;
+          window.alert(`✅ Donation Successful!\n\nYour ${amt} ETH donation has been sent to the campaign.\n\nTransaction Hash: ${blockchainTxHash}\n\nView on Etherscan: ${etherscanUrl}`);
+        } else {
+          Alert.alert(
+            '✅ Donation Successful!',
+            `Your ${amt} ETH donation has been sent.\n\nTx: ${blockchainTxHash?.substring(0, 20)}...`
+          );
+        }
       } catch (blockchainErr) {
         console.error('❌ Blockchain donation failed:', blockchainErr);
         console.error('Error message:', blockchainErr.message);
