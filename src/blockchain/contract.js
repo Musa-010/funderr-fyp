@@ -119,6 +119,7 @@ export const getContractWithSigner = async (signer) => {
  */
 
 // Donate to a campaign using its CONTRACT ADDRESS (Factory Pattern)
+// Returns the transaction object with a wait() method for tracking
 export const donateToContract = async (signer, campaignContractAddress, amount, message = '') => {
   try {
     console.log("🔗 contract.js - Creating donation to campaign contract...");
@@ -140,23 +141,30 @@ export const donateToContract = async (signer, campaignContractAddress, amount, 
     }
     
     console.log("✅ Transaction sent! Hash:", tx.hash);
-    console.log("⏳ Waiting for confirmation...");
     
-    const receipt = await tx.wait();
-    console.log("✅ Transaction confirmed! Block:", receipt.blockNumber);
-    
-    return {
-      ...receipt,
-      hash: tx.hash,
-      transactionHash: tx.hash
-    };
+    // Return the transaction object (caller should call tx.wait() to confirm)
+    return tx;
   } catch (error) {
     console.error("❌ Error donating to contract:", error);
     throw error;
   }
 };
 
+// Donate and wait for confirmation (convenience method)
+export const donateToContractAndWait = async (signer, campaignContractAddress, amount, message = '') => {
+  const tx = await donateToContract(signer, campaignContractAddress, amount, message);
+  console.log("⏳ Waiting for confirmation...");
+  const receipt = await tx.wait();
+  console.log("✅ Transaction confirmed! Block:", receipt.blockNumber);
+  return {
+    ...receipt,
+    hash: tx.hash,
+    transactionHash: tx.hash
+  };
+};
+
 // Legacy donate function - now uses contract address if available
+// Returns transaction object (caller should call tx.wait() to confirm)
 export const donate = async (signer, campaignIdOrAddress, amount) => {
   try {
     console.log("🔗 contract.js - Creating donation transaction...");
@@ -178,14 +186,8 @@ export const donate = async (signer, campaignIdOrAddress, amount) => {
     const tx = await campaignContract.donate(campaignIdOrAddress, { value: amountInWei });
     console.log("✅ Transaction sent! Hash:", tx.hash);
     
-    const receipt = await tx.wait();
-    console.log("✅ Transaction confirmed! Block:", receipt.blockNumber);
-    
-    return {
-      ...receipt,
-      hash: tx.hash,
-      transactionHash: tx.hash
-    };
+    // Return transaction object (caller should call tx.wait() to confirm)
+    return tx;
   } catch (error) {
     console.error("❌ Error donating:", error);
     throw error;
