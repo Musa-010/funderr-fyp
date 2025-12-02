@@ -3,7 +3,7 @@
  * Main dashboard with funding banner, campaign listings, and sidebar drawer
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -23,6 +23,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
 import { ApiService } from '../services/ApiService';
 
 const { width, height } = Dimensions.get('window');
@@ -32,17 +33,26 @@ const DRAWER_WIDTH = width * 0.75;
 const menuItems = [
   { id: 'createFund', label: 'Create Fund', icon: 'add-circle-outline', screen: 'CampaignCreation' },
   { id: 'wallet', label: 'Wallet', icon: 'wallet-outline', screen: 'Wallet' },
-  { id: 'notifications', label: 'Notifications', icon: 'notifications-outline', screen: 'Notifications' },
   { id: 'profile', label: 'Profile', icon: 'person-outline', screen: 'Profile' },
-  { id: 'settings', label: 'Settings', icon: 'settings-outline', screen: 'Settings' },
+  { id: 'settings', label: 'Settings', icon: 'settings-outline', hasSubmenu: true },
   { id: 'history', label: 'History', icon: 'time-outline', screen: 'History' },
-  { id: 'payment', label: 'Payment', icon: 'card-outline', screen: 'Payment' },
+  { id: 'payment', label: 'Payment', icon: 'card-outline', screen: 'Payment', requiresCreator: true },
   { id: 'help', label: 'Help & FAQ', icon: 'help-circle-outline', screen: 'Help' },
 ];
 
+// Settings Submenu Items
+const settingsSubMenu = [
+  { id: 'notifications', label: 'Notifications', icon: 'notifications-outline' },
+  { id: 'security', label: 'Security & Privacy', icon: 'lock-closed-outline' },
+  { id: 'paymentMethods', label: 'Payment Methods', icon: 'card-outline' },
+  { id: 'helpSupport', label: 'Help & Support', icon: 'help-circle-outline' },
+  { id: 'terms', label: 'Terms & Conditions', icon: 'document-text-outline' },
+];
+
 // Sidebar Drawer Component
-const SidebarDrawer = ({ visible, onClose, navigation, user, onLogout }) => {
+const SidebarDrawer = ({ visible, onClose, navigation, user, userRole, onLogout }) => {
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  const [settingsExpanded, setSettingsExpanded] = useState(false);
 
   useEffect(() => {
     if (visible) {
@@ -61,12 +71,64 @@ const SidebarDrawer = ({ visible, onClose, navigation, user, onLogout }) => {
   }, [visible]);
 
   const handleMenuPress = (item) => {
+    // Handle Settings - toggle submenu
+    if (item.id === 'settings') {
+      setSettingsExpanded(!settingsExpanded);
+      return;
+    }
+
+    // Handle Payment - only for campaign creators
+    if (item.id === 'payment') {
+      if (userRole !== 'campaign_creator') {
+        Alert.alert(
+          'Access Restricted',
+          'Only campaign creators can access payment/withdrawal features. As a donor, you can view your donation history in the History section.',
+          [{ text: 'OK' }]
+        );
+        return;
+      }
+      // Navigate to WithdrawFunds for creators
+      onClose();
+      setTimeout(() => {
+        navigation.navigate('WithdrawFunds');
+      }, 300);
+      return;
+    }
+
     onClose();
+    setSettingsExpanded(false);
     setTimeout(() => {
       if (item.screen) {
         navigation.navigate(item.screen);
       }
     }, 300);
+  };
+
+  const handleSettingsSubMenuPress = (subItem) => {
+    // Handle each settings submenu item
+    switch (subItem.id) {
+      case 'notifications':
+        Alert.alert('Notifications', 'Push notification settings will be available in a future update.');
+        break;
+      case 'security':
+        Alert.alert('Security & Privacy', 'Security settings including password change and 2FA will be available soon.');
+        break;
+      case 'paymentMethods':
+        onClose();
+        setSettingsExpanded(false);
+        setTimeout(() => navigation.navigate('Wallet'), 300);
+        break;
+      case 'helpSupport':
+        onClose();
+        setSettingsExpanded(false);
+        setTimeout(() => navigation.navigate('Help'), 300);
+        break;
+      case 'terms':
+        Alert.alert('Terms & Conditions', 'By using Funderr, you agree to our terms of service. Visit our website for full details.');
+        break;
+      default:
+        break;
+    }
   };
 
   const handleLogout = () => {
@@ -133,19 +195,45 @@ const SidebarDrawer = ({ visible, onClose, navigation, user, onLogout }) => {
               </View>
 
               {/* Menu Items */}
-              <View style={styles.menuSection}>
+              <ScrollView style={styles.menuSection} showsVerticalScrollIndicator={false}>
                 {menuItems.map((item) => (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={styles.menuItem}
-                    onPress={() => handleMenuPress(item)}
-                    activeOpacity={0.7}
-                  >
-                    <Ionicons name={item.icon} size={22} color="#ffffff" />
-                    <Text style={styles.menuItemText}>{item.label}</Text>
-                  </TouchableOpacity>
+                  <View key={item.id}>
+                    <TouchableOpacity
+                      style={styles.menuItem}
+                      onPress={() => handleMenuPress(item)}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name={item.icon} size={22} color="#ffffff" />
+                      <Text style={styles.menuItemText}>{item.label}</Text>
+                      {item.hasSubmenu && (
+                        <Ionicons 
+                          name={settingsExpanded ? 'chevron-up' : 'chevron-down'} 
+                          size={18} 
+                          color="#ffffff" 
+                          style={styles.submenuArrow}
+                        />
+                      )}
+                    </TouchableOpacity>
+                    
+                    {/* Settings Submenu */}
+                    {item.id === 'settings' && settingsExpanded && (
+                      <View style={styles.submenuContainer}>
+                        {settingsSubMenu.map((subItem) => (
+                          <TouchableOpacity
+                            key={subItem.id}
+                            style={styles.submenuItem}
+                            onPress={() => handleSettingsSubMenuPress(subItem)}
+                            activeOpacity={0.7}
+                          >
+                            <Ionicons name={subItem.icon} size={18} color="rgba(255,255,255,0.8)" />
+                            <Text style={styles.submenuItemText}>{subItem.label}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
+                  </View>
                 ))}
-              </View>
+              </ScrollView>
 
               {/* Logout Button */}
               <TouchableOpacity 
@@ -190,13 +278,15 @@ const HomeScreen = ({ navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [user, setUser] = useState(null);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [userRole, setUserRole] = useState(null);
 
-  useEffect(() => {
-    fetchCampaigns();
-    fetchUserData();
-    fetchUnreadNotifications();
-  }, []);
+  // Fetch campaigns when screen comes into focus (refreshes after donation)
+  useFocusEffect(
+    useCallback(() => {
+      fetchCampaigns();
+      fetchUserData();
+    }, [])
+  );
 
   const fetchCampaigns = async () => {
     try {
@@ -217,6 +307,9 @@ const HomeScreen = ({ navigation }) => {
       const userName = await AsyncStorage.getItem('userName');
       const userEmail = await AsyncStorage.getItem('userEmail');
       const userAvatar = await AsyncStorage.getItem('userAvatar');
+      const role = await AsyncStorage.getItem('userRole');
+      
+      setUserRole(role);
       
       if (userName || userEmail) {
         setUser({
@@ -227,15 +320,6 @@ const HomeScreen = ({ navigation }) => {
       }
     } catch (err) {
       console.error('Error fetching user data:', err);
-    }
-  };
-
-  const fetchUnreadNotifications = async () => {
-    try {
-      const data = await ApiService.getUnreadCount();
-      setUnreadCount(data.count || 0);
-    } catch (err) {
-      console.error('Error fetching unread notifications:', err);
     }
   };
 
@@ -290,6 +374,7 @@ const HomeScreen = ({ navigation }) => {
         onClose={closeDrawer}
         navigation={navigation}
         user={user}
+        userRole={userRole}
         onLogout={handleLogout}
       />
 
@@ -303,32 +388,16 @@ const HomeScreen = ({ navigation }) => {
             </View>
           </TouchableOpacity>
           
-          <View style={styles.headerRight}>
-            <TouchableOpacity 
-              style={styles.notificationButton}
-              onPress={() => navigation.navigate('Notifications')}
-            >
-              <Ionicons name="notifications-outline" size={22} color="#14b8a6" />
-              {unreadCount > 0 && (
-                <View style={styles.notificationBadge}>
-                  <Text style={styles.notificationBadgeText}>
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity>
-            
-            <TouchableOpacity 
-              style={[styles.searchButton, showSearch && styles.searchButtonActive]}
-              onPress={toggleSearch}
-            >
-              <Ionicons 
-                name={showSearch ? "close" : "search"} 
-                size={22} 
-                color={showSearch ? "#ffffff" : "#14b8a6"} 
-              />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity 
+            style={[styles.searchButton, showSearch && styles.searchButtonActive]}
+            onPress={toggleSearch}
+          >
+            <Ionicons 
+              name={showSearch ? "close" : "search"} 
+              size={22} 
+              color={showSearch ? "#ffffff" : "#14b8a6"} 
+            />
+          </TouchableOpacity>
         </View>
 
         {/* Search Bar */}
@@ -481,8 +550,8 @@ const HomeScreen = ({ navigation }) => {
                         </View>
                         
                         <View style={styles.campaignStats}>
-                          <Text style={styles.raisedAmount}>Ξ{(campaign.amountRaised / 1000).toFixed(2)} Raised</Text>
-                          <Text style={styles.targetAmount}>Goal - Ξ{(campaign.goal / 1000).toFixed(1)}</Text>
+                          <Text style={styles.raisedAmount}>Ξ{(campaign.amountRaised || 0).toFixed(2)} Raised</Text>
+                          <Text style={styles.targetAmount}>Goal - Ξ{(campaign.goal || 0).toFixed(1)}</Text>
                         </View>
                       </View>
                     </TouchableOpacity>
@@ -581,6 +650,29 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#ffffff',
     marginLeft: 16,
+    flex: 1,
+  },
+  submenuArrow: {
+    marginLeft: 'auto',
+  },
+  submenuContainer: {
+    backgroundColor: 'rgba(0,0,0,0.15)',
+    borderRadius: 8,
+    marginLeft: 20,
+    marginBottom: 8,
+    paddingVertical: 4,
+  },
+  submenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  submenuItemText: {
+    fontSize: 14,
+    fontWeight: '400',
+    color: 'rgba(255,255,255,0.9)',
+    marginLeft: 12,
   },
   logoutButton: {
     flexDirection: 'row',
@@ -601,11 +693,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingVertical: 12,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
   },
   menuButton: {
     width: 44,
@@ -628,33 +715,6 @@ const styles = StyleSheet.create({
   },
   menuLineShort: {
     width: 14,
-  },
-  notificationButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#14b8a6',
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  notificationBadge: {
-    position: 'absolute',
-    top: -5,
-    right: -5,
-    backgroundColor: '#ef4444',
-    borderRadius: 10,
-    minWidth: 20,
-    height: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-  },
-  notificationBadgeText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '700',
   },
   searchButton: {
     width: 44,

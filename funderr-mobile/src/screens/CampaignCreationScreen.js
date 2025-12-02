@@ -174,6 +174,14 @@ const CampaignCreationScreen = ({ navigation }) => {
 
   // Validate form
   const validateForm = () => {
+    // ============ WALLET REQUIRED ============
+    // Campaign creator MUST connect wallet to receive donations
+    if (!walletConnected || !walletAddress) {
+      setMessage('⚠️ Please connect your MetaMask wallet first. Your wallet address will be used to receive donations.');
+      setMessageType('error');
+      return false;
+    }
+
     if (!title.trim()) {
       setMessage('Please enter a campaign title');
       setMessageType('error');
@@ -290,14 +298,27 @@ const CampaignCreationScreen = ({ navigation }) => {
         // Continue with submission - backend will validate
       }
 
-      // Prepare campaign data
+      // ============ WALLET REQUIRED CHECK ============
+      // Double-check wallet is connected (required for blockchain registration)
+      if (!walletConnected || !walletAddress) {
+        setMessage('');
+        setIsSubmitting(false);
+        Alert.alert(
+          '🦊 Wallet Required',
+          'Please connect your MetaMask wallet before creating a campaign. Your wallet address will be registered on the blockchain to receive donations.',
+          [{ text: 'OK' }]
+        );
+        return;
+      }
+
+      // Prepare campaign data with REQUIRED wallet address
       const campaignData = {
         title: title.trim(),
         description: description.trim(),
         goal: parseFloat(fundingGoal),
         category: category,
         duration: parseInt(duration),
-        walletAddress: walletConnected ? walletAddress : null,
+        walletAddress: walletAddress, // REQUIRED - will be registered on blockchain
       };
 
       // Create campaign via API
@@ -509,30 +530,49 @@ const CampaignCreationScreen = ({ navigation }) => {
             </View>
           </View>
 
-          {/* Wallet Connection Status */}
+          {/* Wallet Connection Status - REQUIRED */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Wallet Connection</Text>
+            <Text style={styles.sectionTitle}>Wallet Connection *</Text>
+            <Text style={styles.walletRequiredNote}>
+              ⚠️ Required: Your wallet address will be registered on the blockchain as the campaign owner
+            </Text>
             <View style={[
               styles.walletStatusCard,
               walletConnected ? styles.walletConnectedCard : styles.walletDisconnectedCard
             ]}>
               <Text style={styles.walletStatusIcon}>
-                {walletConnected ? '🦊' : '⚠️'}
+                {walletConnected ? '🦊' : '❌'}
               </Text>
               <View style={styles.walletStatusContent}>
                 <Text style={[
                   styles.walletStatusTitle,
                   walletConnected ? styles.walletConnectedText : styles.walletDisconnectedText
                 ]}>
-                  {walletConnected ? 'Wallet Connected' : 'Wallet Not Connected'}
+                  {walletConnected ? '✓ Wallet Connected' : 'Wallet Not Connected'}
                 </Text>
                 <Text style={styles.walletStatusDescription}>
                   {walletConnected 
-                    ? `Connected: ${walletAddress?.substring(0, 6)}...${walletAddress?.substring(walletAddress.length - 4)}`
-                    : 'Connect your wallet in Profile to receive donations directly'}
+                    ? `Your wallet: ${walletAddress?.substring(0, 6)}...${walletAddress?.substring(walletAddress.length - 4)}\nThis address will receive donations.`
+                    : 'You must connect your MetaMask wallet to create a campaign. Go to Profile → Connect Wallet.'}
                 </Text>
               </View>
             </View>
+            {!walletConnected && (
+              <TouchableOpacity 
+                style={styles.connectWalletButton}
+                onPress={() => navigation.navigate('Profile')}
+              >
+                <Text style={styles.connectWalletButtonText}>🦊 Go to Profile to Connect Wallet</Text>
+              </TouchableOpacity>
+            )}
+            {walletConnected && (
+              <View style={styles.walletBenefitsBox}>
+                <Text style={styles.walletBenefitsTitle}>✓ Your wallet will:</Text>
+                <Text style={styles.walletBenefitItem}>• Be registered as campaign owner on blockchain</Text>
+                <Text style={styles.walletBenefitItem}>• Receive all donations directly</Text>
+                <Text style={styles.walletBenefitItem}>• Be able to withdraw funds when goal is reached</Text>
+              </View>
+            )}
           </View>
 
           {/* Message Display */}
@@ -573,6 +613,45 @@ const CampaignCreationScreen = ({ navigation }) => {
           <Text style={styles.noteText}>
             ℹ️ Your campaign will be reviewed and published within 24 hours
           </Text>
+
+          {/* ============ BLOCKCHAIN INFO SECTION ============ */}
+          <View style={styles.blockchainInfoSection}>
+            <Text style={styles.blockchainInfoTitle}>⛓️ Blockchain Registration</Text>
+            <View style={styles.blockchainInfoBox}>
+              <Text style={styles.blockchainInfoIcon}>🏭</Text>
+              <View style={styles.blockchainInfoContent}>
+                <Text style={styles.blockchainInfoHeading}>Factory Pattern Smart Contract</Text>
+                <Text style={styles.blockchainInfoText}>
+                  Once your campaign is approved by admin, it will be automatically registered on the blockchain with its own dedicated smart contract address.
+                </Text>
+              </View>
+            </View>
+            
+            <View style={styles.blockchainFeatureList}>
+              <View style={styles.blockchainFeatureItem}>
+                <Text style={styles.featureIcon}>✓</Text>
+                <Text style={styles.featureText}>Individual smart contract per campaign</Text>
+              </View>
+              <View style={styles.blockchainFeatureItem}>
+                <Text style={styles.featureIcon}>✓</Text>
+                <Text style={styles.featureText}>Full donation transparency on Etherscan</Text>
+              </View>
+              <View style={styles.blockchainFeatureItem}>
+                <Text style={styles.featureIcon}>✓</Text>
+                <Text style={styles.featureText}>Self-donation prevention built-in</Text>
+              </View>
+              <View style={styles.blockchainFeatureItem}>
+                <Text style={styles.featureIcon}>✓</Text>
+                <Text style={styles.featureText}>Secure fund management</Text>
+              </View>
+            </View>
+
+            <View style={styles.networkInfoBadge}>
+              <Text style={styles.networkInfoIcon}>🔷</Text>
+              <Text style={styles.networkInfoText}>Sepolia Testnet (Ethereum)</Text>
+            </View>
+          </View>
+          {/* ============ END BLOCKCHAIN INFO SECTION ============ */}
 
           {/* Extra padding for keyboard */}
           <View style={{ height: 150 }} />
@@ -620,7 +699,7 @@ const CampaignCreationScreen = ({ navigation }) => {
             </View>
             <Text style={styles.modalTitle}>Campaign Created!</Text>
             <Text style={styles.modalMessage}>
-              Your campaign has been submitted for review. It will be published within 24 hours after approval.
+              Your campaign has been submitted for review. Once approved, it will be registered on the blockchain with your wallet address ({walletAddress?.substring(0, 6)}...{walletAddress?.substring(walletAddress?.length - 4)}) as the campaign owner.
             </Text>
             <TouchableOpacity
               style={[styles.modalButton, styles.successModalButton]}
@@ -874,6 +953,44 @@ const styles = StyleSheet.create({
     color: '#6b7280',
     lineHeight: 18,
   },
+  walletRequiredNote: {
+    fontSize: 12,
+    color: '#dc2626',
+    marginBottom: 12,
+    fontWeight: '500',
+  },
+  connectWalletButton: {
+    marginTop: 12,
+    backgroundColor: '#f97316',
+    borderRadius: 10,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  connectWalletButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  walletBenefitsBox: {
+    marginTop: 12,
+    backgroundColor: '#ecfdf5',
+    borderRadius: 10,
+    padding: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: '#10b981',
+  },
+  walletBenefitsTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#047857',
+    marginBottom: 6,
+  },
+  walletBenefitItem: {
+    fontSize: 12,
+    color: '#065f46',
+    marginBottom: 2,
+    paddingLeft: 4,
+  },
   messageContainer: {
     padding: 16,
     borderRadius: 12,
@@ -995,6 +1112,86 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#ffffff',
   },
+  // ============ BLOCKCHAIN INFO STYLES ============
+  blockchainInfoSection: {
+    marginTop: 24,
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  blockchainInfoTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 16,
+  },
+  blockchainInfoBox: {
+    flexDirection: 'row',
+    backgroundColor: '#f0fdfa',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 16,
+  },
+  blockchainInfoIcon: {
+    fontSize: 28,
+    marginRight: 12,
+  },
+  blockchainInfoContent: {
+    flex: 1,
+  },
+  blockchainInfoHeading: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0d9488',
+    marginBottom: 4,
+  },
+  blockchainInfoText: {
+    fontSize: 13,
+    color: '#5b6b68',
+    lineHeight: 18,
+  },
+  blockchainFeatureList: {
+    marginBottom: 16,
+  },
+  blockchainFeatureItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  featureIcon: {
+    fontSize: 14,
+    color: '#10b981',
+    fontWeight: '700',
+    marginRight: 10,
+    width: 20,
+    textAlign: 'center',
+  },
+  featureText: {
+    fontSize: 13,
+    color: '#4b5563',
+    flex: 1,
+  },
+  networkInfoBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#eff6ff',
+    borderRadius: 20,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  networkInfoIcon: {
+    fontSize: 14,
+    marginRight: 8,
+  },
+  networkInfoText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#3b82f6',
+  },
+  // ============ END BLOCKCHAIN INFO STYLES ============
 });
 
 export default CampaignCreationScreen;

@@ -14,13 +14,17 @@ import {
   StatusBar,
   ActivityIndicator,
   Alert,
-  Clipboard,
   RefreshControl,
+  TextInput,
+  Modal,
+  Keyboard,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useWallet } from '../context/WalletContext';
+import walletService from '../services/WalletService';
 
 const WalletScreen = ({ navigation }) => {
   const {
@@ -28,23 +32,73 @@ const WalletScreen = ({ navigation }) => {
     isConnecting,
     walletAddress,
     balance,
+    network,
     error,
     connect,
     disconnect,
     refreshBalance,
     formatAddress,
+    getNetworkName,
   } = useWallet();
 
   const [refreshing, setRefreshing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showAddressModal, setShowAddressModal] = useState(false);
+  const [addressInput, setAddressInput] = useState('');
+  const [addressError, setAddressError] = useState('');
+  const [connecting, setConnecting] = useState(false);
 
-  // Handle connect wallet
+  // Handle connect wallet - Opens Web3Modal
   const handleConnect = async () => {
     try {
       await connect();
-      Alert.alert('Success', 'Wallet connected successfully!');
+      // Web3Modal will handle the connection flow automatically
     } catch (err) {
       Alert.alert('Connection Failed', err.message || 'Failed to connect wallet. Please try again.');
+    }
+  };
+
+  // Handle address submission
+  const handleAddressSubmit = async () => {
+    Keyboard.dismiss();
+    setAddressError('');
+    
+    const trimmedAddress = addressInput.trim();
+    
+    if (!trimmedAddress) {
+      setAddressError('Please enter your wallet address');
+      return;
+    }
+    
+    if (!walletService.isValidAddress(trimmedAddress)) {
+      setAddressError('Invalid Ethereum address format');
+      return;
+    }
+    
+    setConnecting(true);
+    
+    try {
+      await walletService.connectWithAddress(trimmedAddress);
+      setShowAddressModal(false);
+      setAddressInput('');
+      Alert.alert('Success', 'Wallet connected successfully!');
+    } catch (err) {
+      setAddressError(err.message || 'Failed to connect wallet');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  // Handle paste from clipboard
+  const handlePasteAddress = async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text) {
+        setAddressInput(text.trim());
+        setAddressError('');
+      }
+    } catch (err) {
+      console.error('Failed to paste:', err);
     }
   };
 
@@ -72,9 +126,9 @@ const WalletScreen = ({ navigation }) => {
   };
 
   // Handle copy address
-  const handleCopyAddress = () => {
+  const handleCopyAddress = async () => {
     if (walletAddress) {
-      Clipboard.setString(walletAddress);
+      await Clipboard.setStringAsync(walletAddress);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -89,6 +143,15 @@ const WalletScreen = ({ navigation }) => {
       console.error('Error refreshing:', err);
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  // Open MetaMask to copy address
+  const openMetaMaskToCopy = async () => {
+    try {
+      await walletService.openMetaMask();
+    } catch (err) {
+      console.error('Failed to open MetaMask:', err);
     }
   };
 
@@ -260,11 +323,13 @@ const WalletScreen = ({ navigation }) => {
               <Text style={styles.networkTitle}>Network</Text>
             </View>
             <View style={styles.networkInfo}>
-              <View style={styles.networkDot} />
-              <Text style={styles.networkName}>Ethereum Mainnet</Text>
+              <View style={[styles.networkDot, { backgroundColor: network === 'mainnet' ? '#10b981' : '#f59e0b' }]} />
+              <Text style={styles.networkName}>{getNetworkName()}</Text>
             </View>
             <Text style={styles.networkHint}>
-              Make sure you're on the correct network before making transactions.
+              {network === 'mainnet' 
+                ? 'Connected to Ethereum Mainnet'
+                : 'Connected to testnet - transactions use test ETH'}
             </Text>
           </View>
         )}
@@ -287,6 +352,86 @@ const WalletScreen = ({ navigation }) => {
         {/* Spacer */}
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      {/* Address Input Modal */}
+      <Modal
+        visible={showAddressModal}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setShowAddressModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Connect Wallet</Text>
+              <TouchableOpacity
+                style={styles.modalCloseButton}
+                onPress={() => {
+                  setShowAddressModal(false);
+                  setAddressInput('');
+                  setAddressError('');
+                }}
+              >
+                <Ionicons name="close" size={24} color="#6b7280" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalDescription}>
+              Copy your wallet address from MetaMask and paste it below to connect.
+            </Text>
+
+            <TouchableOpacity
+              style={styles.openMetaMaskButton}
+              onPress={openMetaMaskToCopy}
+            >
+              <Text style={styles.openMetaMaskIcon}>🦊</Text>
+              <Text style={styles.openMetaMaskText}>Open MetaMask to Copy Address</Text>
+            </TouchableOpacity>
+
+            <View style={styles.inputContainer}>
+              <TextInput
+                style={[styles.addressInputField, addressError && styles.inputError]}
+                placeholder="0x..."
+                placeholderTextColor="#9ca3af"
+                value={addressInput}
+                onChangeText={(text) => {
+                  setAddressInput(text);
+                  setAddressError('');
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <TouchableOpacity
+                style={styles.pasteButton}
+                onPress={handlePasteAddress}
+              >
+                <Ionicons name="clipboard-outline" size={20} color="#14b8a6" />
+                <Text style={styles.pasteButtonText}>Paste</Text>
+              </TouchableOpacity>
+            </View>
+
+            {addressError ? (
+              <Text style={styles.errorText}>{addressError}</Text>
+            ) : null}
+
+            <TouchableOpacity
+              style={[styles.connectModalButton, connecting && styles.buttonDisabled]}
+              onPress={handleAddressSubmit}
+              disabled={connecting}
+            >
+              {connecting ? (
+                <ActivityIndicator color="#ffffff" size="small" />
+              ) : (
+                <Text style={styles.connectModalButtonText}>Connect Wallet</Text>
+              )}
+            </TouchableOpacity>
+
+            <Text style={styles.modalHint}>
+              Your private keys are never shared. We only use your public address to display your balance.
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -518,6 +663,119 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#1f2937',
     marginLeft: 12,
+  },
+  // Modal Styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    paddingBottom: 40,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1f2937',
+  },
+  modalCloseButton: {
+    padding: 4,
+  },
+  modalDescription: {
+    fontSize: 14,
+    color: '#6b7280',
+    lineHeight: 20,
+    marginBottom: 20,
+  },
+  openMetaMaskButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f3f4f6',
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    marginBottom: 20,
+  },
+  openMetaMaskIcon: {
+    fontSize: 24,
+    marginRight: 10,
+  },
+  openMetaMaskText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1f2937',
+  },
+  inputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  addressInputField: {
+    flex: 1,
+    backgroundColor: '#f9fafb',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    fontSize: 14,
+    color: '#1f2937',
+    fontFamily: 'monospace',
+  },
+  inputError: {
+    borderColor: '#ef4444',
+  },
+  pasteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#d1fae5',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    marginLeft: 10,
+  },
+  pasteButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#14b8a6',
+    marginLeft: 6,
+  },
+  errorText: {
+    fontSize: 13,
+    color: '#ef4444',
+    marginBottom: 16,
+  },
+  connectModalButton: {
+    backgroundColor: '#14b8a6',
+    paddingVertical: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  buttonDisabled: {
+    opacity: 0.7,
+  },
+  connectModalButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  modalHint: {
+    fontSize: 12,
+    color: '#9ca3af',
+    textAlign: 'center',
+    lineHeight: 18,
   },
 });
 

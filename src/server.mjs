@@ -95,12 +95,10 @@ app.get('/api/test-db', async (req, res) => {
 
 import campaignsRoutes from './routes/campaigns.routes.mjs';
 import uploadRoutes from './routes/upload.routes.mjs';
-import notificationsRoutes from './routes/notifications.routes.mjs';
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/campaigns', campaignsRoutes);
 app.use('/api/upload', uploadRoutes);
-app.use('/api/notifications', notificationsRoutes);
 
 // Connect to database and start server
 const startServer = async () => {

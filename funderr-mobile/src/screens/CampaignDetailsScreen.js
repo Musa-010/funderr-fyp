@@ -1,7 +1,7 @@
 /**
  * Mobile Campaign Details Screen - Redesigned
  * Matches the provided design with dynamic data from MongoDB
- * Includes MetaMask wallet integration for donations
+ * Includes MetaMask wallet integration for donations with smart contract
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -20,11 +20,14 @@ import {
   RefreshControl,
   TextInput,
   Modal,
+  Linking,
+  Clipboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../services/ApiService';
 import { useWallet } from '../context/WalletContext';
+import blockchainService from '../services/BlockchainService';
 
 const { width } = Dimensions.get('window');
 const imageWidth = (width - 48 - 12) / 2; // Two images with padding and gap
@@ -35,14 +38,22 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
   // Support both 'id' and 'campaignId' parameters
   const passedId = campaignId || id;
   
-  // Wallet context
+  // Wallet context - with proper transaction support
   const {
     isConnected: walletConnected,
     walletAddress,
     balance: walletBalance,
     connect: connectWallet,
-    sendTransaction,
     isConnecting: walletConnecting,
+    // Transaction state (from wagmi)
+    sendEthTransaction,
+    resetTransaction,
+    txStatus,
+    txHash,
+    txError,
+    isConfirming,
+    isConfirmed,
+    refreshBalance,
   } = useWallet();
   
   // State
@@ -56,7 +67,87 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
   // Donation modal state
   const [showDonationModal, setShowDonationModal] = useState(false);
   const [donationAmount, setDonationAmount] = useState('');
-  const [donationStep, setDonationStep] = useState('amount'); // 'amount', 'confirm', 'processing', 'success'
+  const [donationStep, setDonationStep] = useState('amount'); // 'amount', 'confirm', 'processing', 'confirming', 'success', 'error'
+  const [donationTxHash, setDonationTxHash] = useState(null);
+
+  // ============ WATCH TRANSACTION STATUS (Professional Flow) ============
+  useEffect(() => {
+    // When transaction is sent and waiting for confirmation
+    if (txStatus === 'confirming' && donationStep === 'processing') {
+      setDonationStep('confirming');
+      if (txHash) {
+        setDonationTxHash(txHash);
+      }
+    }
+    
+    // When transaction is confirmed on blockchain
+    if (isConfirmed && txHash && donationStep === 'confirming') {
+      console.log('✅ Donation confirmed on blockchain!');
+      setDonationTxHash(txHash);
+      
+      // Record donation in backend
+      recordDonationInBackend(txHash);
+      
+      // Show success
+      setDonationStep('success');
+      setIsDonating(false);
+      
+      // Refresh data
+      setTimeout(() => {
+        onRefresh();
+        refreshBalance();
+      }, 2000);
+    }
+    
+    // When transaction fails
+    if (txStatus === 'error' && (donationStep === 'processing' || donationStep === 'confirming')) {
+      console.log('❌ Transaction failed:', txError);
+      setDonationStep('error');
+      setIsDonating(false);
+    }
+  }, [txStatus, isConfirmed, txHash, txError, donationStep]);
+
+  // Record donation in backend after blockchain confirmation
+  const recordDonationInBackend = async (transactionHash) => {
+    try {
+      console.log('📝 Recording donation in backend...');
+      console.log('   Campaign ID:', campaign._id);
+      console.log('   Amount:', donationAmount);
+      console.log('   TX Hash:', transactionHash);
+      
+      const result = await ApiService.recordDonation({
+        campaignId: campaign._id,
+        amount: parseFloat(donationAmount),
+        transactionHash: transactionHash,
+        walletAddress: walletAddress,
+        message: '',
+      });
+      
+      console.log('✅ Donation recorded in backend:', result);
+      
+      // Update local campaign state immediately for better UX
+      if (result && result.newAmountRaised !== undefined) {
+        setCampaign(prev => ({
+          ...prev,
+          amountRaised: result.newAmountRaised,
+        }));
+      } else {
+        // Fallback: update locally
+        setCampaign(prev => ({
+          ...prev,
+          amountRaised: (parseFloat(prev.amountRaised) || 0) + parseFloat(donationAmount),
+        }));
+      }
+      
+    } catch (apiError) {
+      console.log('⚠️ Backend update failed (transaction still valid):', apiError);
+      // Still update local state even if backend fails
+      setCampaign(prev => ({
+        ...prev,
+        amountRaised: (parseFloat(prev.amountRaised) || 0) + parseFloat(donationAmount),
+      }));
+    }
+  };
 
   // Fetch campaign data from API
   const fetchCampaign = useCallback(async (showRefresh = false) => {
@@ -169,6 +260,18 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
         return;
       }
 
+      // Fetch real-time wallet balance before showing modal
+      if (walletAddress) {
+        try {
+          const realTimeBalance = await blockchainService.getWalletBalance(walletAddress);
+          console.log('Real-time wallet balance:', realTimeBalance);
+          // The balance will be updated through context refresh
+          refreshBalance();
+        } catch (e) {
+          console.log('Failed to fetch real-time balance:', e);
+        }
+      }
+
       // Show donation modal
       setShowDonationModal(true);
       setDonationStep('amount');
@@ -179,7 +282,7 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
     }
   };
 
-  // Process donation
+  // Process donation - with self-donation prevention
   const processDonation = async () => {
     const amount = parseFloat(donationAmount);
     
@@ -193,49 +296,75 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
       return;
     }
 
+    // ============ SELF-DONATION PREVENTION ============
+    // Check if user is the campaign creator (blockchain level)
+    if (campaign.campaignContractAddress && walletAddress) {
+      try {
+        const eligibility = await blockchainService.canDonate(campaign.campaignContractAddress, walletAddress);
+        if (!eligibility.canDonate) {
+          Alert.alert(
+            eligibility.isCreator ? '🚫 Self-Donation Not Allowed' : 'Cannot Donate',
+            eligibility.reason,
+            [{ text: 'OK' }]
+          );
+          return;
+        }
+      } catch (e) {
+        console.log('Eligibility check failed, proceeding:', e);
+      }
+    }
+
     setDonationStep('confirm');
   };
 
-  // Confirm and send donation
+  // ============ CONFIRM DONATION - PROFESSIONAL WALLETCONNECT FLOW ============
   const confirmDonation = async () => {
     setDonationStep('processing');
     setIsDonating(true);
+    setDonationTxHash(null);
 
     try {
-      // Get campaign wallet address (in real app, this would be from campaign data)
-      // For now using a placeholder - in production this should be the campaign's ETH address
-      const campaignWalletAddress = campaign.walletAddress || '0x742d35Cc6634C0532925a3b844Bc9e7595f73F30';
+      console.log('🚀 Starting donation via WalletConnect (Professional Flow)...');
+      console.log('   Campaign:', campaign.title);
+      console.log('   Amount:', donationAmount, 'ETH');
+      console.log('   From:', walletAddress);
       
-      // Send transaction via MetaMask
-      const result = await sendTransaction(campaignWalletAddress, donationAmount);
-
-      if (result.success) {
-        // Update backend with donation record
-        try {
-          await ApiService.recordDonation({
-            campaignId: campaign._id,
-            amount: parseFloat(donationAmount),
-            transactionHash: result.transactionHash,
-            walletAddress: walletAddress,
-          });
-        } catch (apiError) {
-          console.log('Backend update failed, but transaction succeeded:', apiError);
-        }
-
-        setDonationStep('success');
-        
-        // Refresh campaign data
-        setTimeout(() => {
-          onRefresh();
-        }, 2000);
-      } else {
-        throw new Error(result.error || 'Transaction failed');
+      // Determine recipient address
+      // Priority: Campaign contract > Creator wallet
+      const recipientAddress = campaign.campaignContractAddress || campaign.walletAddress;
+      
+      if (!recipientAddress) {
+        throw new Error('Campaign is not ready to receive donations. Please try again later.');
       }
+      
+      console.log('   To:', recipientAddress);
+      
+      // Determine if recipient is a smart contract
+      // If campaign has a contract address, we need to call the contract's donate function
+      const isContract = !!campaign.campaignContractAddress;
+      console.log('   Is Contract:', isContract);
+      
+      // Reset any previous transaction state
+      resetTransaction();
+      
+      // Send transaction via WalletConnect (wagmi)
+      // Pass isContract flag to call the proper function
+      const result = await sendEthTransaction(recipientAddress, donationAmount, isContract);
+      
+      if (!result.success) {
+        throw new Error(result.error || 'Failed to initiate transaction');
+      }
+      
+      // Transaction initiated successfully
+      // The useEffect hook will watch for confirmation and update UI automatically
+      console.log('📤 Transaction sent to wallet for approval...');
+      
+      // Note: We don't set success here - the useEffect watching txStatus will handle it
+      // This gives us REAL confirmation from blockchain
+      
     } catch (error) {
-      console.error('Donation failed:', error);
-      setDonationStep('amount');
-      Alert.alert('Donation Failed', error.message || 'Failed to process your donation. Please try again.');
-    } finally {
+      console.error('❌ Donation initiation failed:', error);
+      setDonationStep('error');
       setIsDonating(false);
     }
   };
@@ -245,10 +374,35 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
     setShowDonationModal(false);
     setDonationAmount('');
     setDonationStep('amount');
+    setDonationTxHash(null);
+    // Reset transaction state for next donation
+    resetTransaction();
   };
 
   // Quick amount buttons
   const quickAmounts = ['0.01', '0.05', '0.1', '0.5', '1'];
+
+  // Blockchain info helper functions
+  const openEtherscan = (address, type = 'address') => {
+    const baseUrl = 'https://sepolia.etherscan.io';
+    const url = type === 'tx' 
+      ? `${baseUrl}/tx/${address}` 
+      : `${baseUrl}/address/${address}`;
+    Linking.openURL(url).catch(err => {
+      console.error('Failed to open Etherscan:', err);
+      Alert.alert('Error', 'Failed to open Etherscan');
+    });
+  };
+
+  const copyToClipboard = (text, label) => {
+    Clipboard.setString(text);
+    Alert.alert('Copied!', `${label} copied to clipboard`);
+  };
+
+  const shortenAddress = (address) => {
+    if (!address) return 'N/A';
+    return `${address.substring(0, 6)}...${address.substring(address.length - 4)}`;
+  };
 
   // Calculate days remaining
   const calculateDaysRemaining = () => {
@@ -459,6 +613,137 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
               </TouchableOpacity>
             )}
           </View>
+
+          {/* ============ BLOCKCHAIN INFO SECTION ============ */}
+          <View style={styles.blockchainSection}>
+            <Text style={styles.blockchainTitle}>⛓️ Blockchain Info</Text>
+            
+            {/* Blockchain Status */}
+            <View style={styles.blockchainStatusRow}>
+              <Text style={styles.blockchainLabel}>Status:</Text>
+              <View style={[
+                styles.blockchainBadge,
+                campaign.campaignContractAddress ? styles.badgeSuccess : styles.badgePending
+              ]}>
+                <Text style={[
+                  styles.badgeText,
+                  campaign.campaignContractAddress ? styles.badgeTextSuccess : styles.badgeTextPending
+                ]}>
+                  {campaign.campaignContractAddress ? '✓ On Blockchain' : '⏳ Pending Registration'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Contract Address - Only show if registered on blockchain */}
+            {campaign.campaignContractAddress && (
+              <View style={styles.blockchainRow}>
+                <Text style={styles.blockchainLabel}>Smart Contract:</Text>
+                <View style={styles.addressContainer}>
+                  <TouchableOpacity 
+                    style={styles.addressBox}
+                    onPress={() => copyToClipboard(campaign.campaignContractAddress, 'Contract address')}
+                  >
+                    <Text style={styles.addressText}>
+                      {shortenAddress(campaign.campaignContractAddress)}
+                    </Text>
+                    <Text style={styles.copyIcon}>📋</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity 
+                    style={styles.etherscanButton}
+                    onPress={() => openEtherscan(campaign.campaignContractAddress)}
+                  >
+                    <Text style={styles.etherscanButtonText}>View ↗</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {/* Creator Wallet Address */}
+            {campaign.walletAddress && (
+              <View style={styles.blockchainRow}>
+                <Text style={styles.blockchainLabel}>Creator Wallet:</Text>
+                <View style={styles.addressContainer}>
+                  <TouchableOpacity 
+                    style={styles.addressBox}
+                    onPress={() => copyToClipboard(campaign.walletAddress, 'Creator wallet')}
+                  >
+                    <Text style={styles.addressText}>
+                      {shortenAddress(campaign.walletAddress)}
+                    </Text>
+                    <Text style={styles.copyIcon}>📋</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity 
+                    style={styles.etherscanButton}
+                    onPress={() => openEtherscan(campaign.walletAddress)}
+                  >
+                    <Text style={styles.etherscanButtonText}>View ↗</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {/* Transaction Hash - Only show if available */}
+            {campaign.blockchainTxHash && (
+              <View style={styles.blockchainRow}>
+                <Text style={styles.blockchainLabel}>Creation TX:</Text>
+                <View style={styles.addressContainer}>
+                  <TouchableOpacity 
+                    style={styles.addressBox}
+                    onPress={() => copyToClipboard(campaign.blockchainTxHash, 'Transaction hash')}
+                  >
+                    <Text style={styles.addressText}>
+                      {shortenAddress(campaign.blockchainTxHash)}
+                    </Text>
+                    <Text style={styles.copyIcon}>📋</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity 
+                    style={styles.etherscanButton}
+                    onPress={() => openEtherscan(campaign.blockchainTxHash, 'tx')}
+                  >
+                    <Text style={styles.etherscanButtonText}>View ↗</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            {/* Network Info */}
+            <View style={styles.networkInfoRow}>
+              <View style={styles.networkBadge}>
+                <Text style={styles.networkIcon}>🔷</Text>
+                <Text style={styles.networkText}>Sepolia Testnet</Text>
+              </View>
+              {campaign.campaignContractAddress && (
+                <Text style={styles.verifiedText}>✓ Verified</Text>
+              )}
+            </View>
+
+            {/* Factory Pattern Info */}
+            {campaign.campaignContractAddress && (
+              <View style={styles.factoryInfoBox}>
+                <Text style={styles.factoryInfoText}>
+                  🏭 This campaign has its own smart contract. All donations are tracked on-chain with full transparency.
+                </Text>
+              </View>
+            )}
+
+            {/* Pending Registration Info */}
+            {!campaign.campaignContractAddress && campaign.approvalStatus === 'approved' && (
+              <View style={styles.pendingInfoBox}>
+                <Text style={styles.pendingInfoText}>
+                  ⏳ Blockchain registration is processing. The smart contract will be deployed shortly.
+                </Text>
+              </View>
+            )}
+
+            {!campaign.campaignContractAddress && campaign.approvalStatus !== 'approved' && (
+              <View style={styles.pendingInfoBox}>
+                <Text style={styles.pendingInfoText}>
+                  📋 This campaign is pending admin approval. Once approved, it will be registered on the blockchain.
+                </Text>
+              </View>
+            )}
+          </View>
+          {/* ============ END BLOCKCHAIN INFO SECTION ============ */}
         </View>
 
         {/* Spacer for button */}
@@ -588,13 +873,33 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
                     </Text>
                   </View>
                   <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Network</Text>
-                    <Text style={styles.detailValue}>Ethereum</Text>
+                    <Text style={styles.detailLabel}>To (Smart Contract)</Text>
+                    <Text style={styles.detailValue}>
+                      {campaign?.campaignContractAddress 
+                        ? `${campaign.campaignContractAddress.substring(0, 6)}...${campaign.campaignContractAddress.substring(campaign.campaignContractAddress.length - 4)}`
+                        : campaign?.walletAddress 
+                          ? `${campaign.walletAddress.substring(0, 6)}...${campaign.walletAddress.substring(campaign.walletAddress.length - 4)}`
+                          : 'Platform Wallet'}
+                    </Text>
                   </View>
                   <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Gas Fee</Text>
+                    <Text style={styles.detailLabel}>Network</Text>
+                    <Text style={styles.detailValue}>Sepolia Testnet</Text>
+                  </View>
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Gas Fee (Est.)</Text>
                     <Text style={styles.detailValue}>~0.002 ETH</Text>
                   </View>
+                </View>
+
+                {/* Blockchain Security Info */}
+                <View style={styles.blockchainSecurityInfo}>
+                  <Text style={styles.securityInfoIcon}>🔐</Text>
+                  <Text style={styles.securityInfoText}>
+                    {campaign?.campaignContractAddress 
+                      ? 'This transaction will be recorded on the campaign\'s dedicated smart contract.'
+                      : 'Your donation will be sent to the campaign wallet.'}
+                  </Text>
                 </View>
 
                 <View style={styles.buttonRow}>
@@ -614,15 +919,78 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
               </View>
             )}
 
-            {/* Processing Step */}
+            {/* Processing Step - Waiting for user to confirm in wallet */}
             {donationStep === 'processing' && (
               <View style={styles.modalBody}>
                 <View style={styles.processingContainer}>
                   <ActivityIndicator size="large" color="#14b8a6" />
-                  <Text style={styles.processingTitle}>Processing Transaction</Text>
+                  <Text style={styles.processingTitle}>Waiting for Confirmation</Text>
                   <Text style={styles.processingText}>
                     Please confirm the transaction in your MetaMask wallet...
                   </Text>
+                  <View style={styles.processingHint}>
+                    <Text style={styles.processingHintText}>
+                      💡 Check your MetaMask app for a transaction request
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Confirming Step - Transaction sent, waiting for blockchain */}
+            {donationStep === 'confirming' && (
+              <View style={styles.modalBody}>
+                <View style={styles.processingContainer}>
+                  <ActivityIndicator size="large" color="#f59e0b" />
+                  <Text style={styles.processingTitle}>Confirming on Blockchain</Text>
+                  <Text style={styles.processingText}>
+                    Your transaction has been sent! Waiting for blockchain confirmation...
+                  </Text>
+                  {donationTxHash && (
+                    <TouchableOpacity 
+                      style={styles.viewTxButton}
+                      onPress={() => openEtherscan(donationTxHash, 'tx')}
+                    >
+                      <Text style={styles.viewTxButtonText}>View Transaction ↗</Text>
+                    </TouchableOpacity>
+                  )}
+                  <View style={styles.confirmingInfo}>
+                    <Text style={styles.confirmingInfoText}>
+                      ⏳ This usually takes 15-30 seconds on Sepolia
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Error Step - Transaction failed */}
+            {donationStep === 'error' && (
+              <View style={styles.modalBody}>
+                <View style={styles.errorStepContainer}>
+                  <View style={styles.errorStepIcon}>
+                    <Text style={styles.errorStepIconText}>✕</Text>
+                  </View>
+                  <Text style={styles.errorStepTitle}>Transaction Failed</Text>
+                  <Text style={styles.errorStepMessage}>
+                    {txError || 'The transaction was rejected or failed. Please try again.'}
+                  </Text>
+                  <View style={styles.errorButtonRow}>
+                    <TouchableOpacity
+                      style={styles.errorCancelButton}
+                      onPress={closeDonationModal}
+                    >
+                      <Text style={styles.errorCancelButtonText}>Cancel</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.errorRetryButton}
+                      onPress={() => {
+                        resetTransaction();
+                        setDonationStep('amount');
+                      }}
+                    >
+                      <Text style={styles.errorRetryButtonText}>Try Again</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
             )}
@@ -637,9 +1005,16 @@ const CampaignDetailsScreen = ({ route, navigation }) => {
                   <Text style={styles.successTitle}>Donation Successful!</Text>
                   <Text style={styles.successAmount}>Ξ {donationAmount} ETH</Text>
                   <Text style={styles.successMessage}>
-                    Your donation to {campaign?.title} has been processed successfully. 
-                    Thank you for your generosity!
+                    Your donation to {campaign?.title} has been confirmed on the blockchain!
                   </Text>
+                  {donationTxHash && (
+                    <TouchableOpacity 
+                      style={styles.viewTxSuccessButton}
+                      onPress={() => openEtherscan(donationTxHash, 'tx')}
+                    >
+                      <Text style={styles.viewTxSuccessButtonText}>View on Etherscan ↗</Text>
+                    </TouchableOpacity>
+                  )}
                   <TouchableOpacity
                     style={styles.doneButton}
                     onPress={closeDonationModal}
@@ -921,6 +1296,153 @@ const styles = StyleSheet.create({
     color: '#14b8a6',
     marginTop: 8,
   },
+  // ============ BLOCKCHAIN INFO STYLES ============
+  blockchainSection: {
+    marginTop: 24,
+    backgroundColor: '#f8fafc',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  blockchainTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#1f2937',
+    marginBottom: 16,
+  },
+  blockchainStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  blockchainLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#64748b',
+    minWidth: 100,
+  },
+  blockchainBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  badgeSuccess: {
+    backgroundColor: '#d1fae5',
+  },
+  badgePending: {
+    backgroundColor: '#fef3c7',
+  },
+  badgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  badgeTextSuccess: {
+    color: '#059669',
+  },
+  badgeTextPending: {
+    color: '#d97706',
+  },
+  blockchainRow: {
+    marginBottom: 12,
+  },
+  addressContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 6,
+    gap: 8,
+  },
+  addressBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#ffffff',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  addressText: {
+    fontSize: 13,
+    fontFamily: 'monospace',
+    color: '#475569',
+  },
+  copyIcon: {
+    fontSize: 14,
+    marginLeft: 8,
+  },
+  etherscanButton: {
+    backgroundColor: '#14b8a6',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  etherscanButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#ffffff',
+  },
+  networkInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+  },
+  networkBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#eff6ff',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  networkIcon: {
+    fontSize: 12,
+    marginRight: 6,
+  },
+  networkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#3b82f6',
+  },
+  verifiedText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#059669',
+  },
+  factoryInfoBox: {
+    marginTop: 12,
+    backgroundColor: '#ecfdf5',
+    borderRadius: 8,
+    padding: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: '#10b981',
+  },
+  factoryInfoText: {
+    fontSize: 12,
+    color: '#047857',
+    lineHeight: 18,
+  },
+  pendingInfoBox: {
+    marginTop: 12,
+    backgroundColor: '#fffbeb',
+    borderRadius: 8,
+    padding: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: '#f59e0b',
+  },
+  pendingInfoText: {
+    fontSize: 12,
+    color: '#92400e',
+    lineHeight: 18,
+  },
+  // ============ END BLOCKCHAIN INFO STYLES ============
   donateButtonContainer: {
     position: 'absolute',
     bottom: 0,
@@ -1132,6 +1654,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 12,
   },
+  blockchainSecurityInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f0f9ff',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#bae6fd',
+  },
+  securityInfoIcon: {
+    fontSize: 18,
+    marginRight: 10,
+  },
+  securityInfoText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#0369a1',
+    lineHeight: 16,
+  },
   cancelButton: {
     flex: 1,
     backgroundColor: '#f3f4f6',
@@ -1220,6 +1762,107 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#ffffff',
+  },
+  // View Transaction Button
+  viewTxButton: {
+    backgroundColor: '#fef3c7',
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    marginTop: 16,
+  },
+  viewTxButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#d97706',
+  },
+  // Confirming info box
+  confirmingInfo: {
+    backgroundColor: '#f1f5f9',
+    borderRadius: 8,
+    padding: 12,
+    marginTop: 16,
+    width: '100%',
+  },
+  confirmingInfoText: {
+    fontSize: 13,
+    color: '#64748b',
+    textAlign: 'center',
+  },
+  // Error Step Styles
+  errorStepContainer: {
+    alignItems: 'center',
+    paddingVertical: 24,
+  },
+  errorStepIcon: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#fee2e2',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  errorStepIconText: {
+    fontSize: 40,
+    color: '#ef4444',
+    fontWeight: '700',
+  },
+  errorStepTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#1e293b',
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  errorStepMessage: {
+    fontSize: 14,
+    color: '#64748b',
+    textAlign: 'center',
+    marginBottom: 24,
+    lineHeight: 20,
+    paddingHorizontal: 16,
+  },
+  errorButtonRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 8,
+  },
+  errorCancelButton: {
+    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+  },
+  errorCancelButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  errorRetryButton: {
+    backgroundColor: '#14b8a6',
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+  },
+  errorRetryButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  // Success Transaction Button
+  viewTxSuccessButton: {
+    backgroundColor: '#d1fae5',
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    marginTop: 12,
+    marginBottom: 8,
+  },
+  viewTxSuccessButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#059669',
   },
 });
 

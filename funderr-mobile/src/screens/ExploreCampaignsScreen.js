@@ -3,7 +3,7 @@
  * Phone-friendly campaign listing and search
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { ApiService } from '../services/ApiService';
 import { calculateProgress, formatCurrency } from '../utils/helpers';
 import { CAMPAIGN_CATEGORIES } from '../config';
@@ -64,12 +65,12 @@ const CampaignCard = ({ campaign, onPress, index }) => {
         {/* Stats Row */}
         <View style={styles.statsRow}>
           <View style={styles.statItem}>
-            <Text style={styles.statValue}>{formatCurrency(campaign.amountRaised / 1000)}</Text>
+            <Text style={styles.statValue}>{formatCurrency(campaign.amountRaised || 0)}</Text>
             <Text style={styles.statLabel}>raised</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
-            <Text style={styles.statValue}>{formatCurrency(campaign.goal / 1000)}</Text>
+            <Text style={styles.statValue}>{formatCurrency(campaign.goal || 0)}</Text>
             <Text style={styles.statLabel}>goal</Text>
           </View>
         </View>
@@ -96,9 +97,12 @@ const ExploreCampaignsScreen = ({ navigation }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
 
-  useEffect(() => {
-    fetchCampaigns();
-  }, []);
+  // Refresh campaigns when screen comes into focus (after donation)
+  useFocusEffect(
+    useCallback(() => {
+      fetchCampaigns();
+    }, [])
+  );
 
   useEffect(() => {
     filterCampaigns();

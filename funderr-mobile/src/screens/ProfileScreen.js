@@ -622,6 +622,22 @@ const ProfileScreen = ({ navigation }) => {
             </TouchableOpacity>
           )}
 
+          {user?.role === 'campaign_creator' && (
+            <TouchableOpacity 
+              style={styles.dashboardItem}
+              onPress={() => navigation.navigate('WithdrawFunds')}
+            >
+              <View style={[styles.dashboardIconContainer, { backgroundColor: '#d1fae5' }]}>
+                <Text style={styles.dashboardIcon}>💰</Text>
+              </View>
+              <View style={styles.dashboardContent}>
+                <Text style={styles.dashboardText}>Withdraw Funds</Text>
+                <Text style={styles.dashboardSubtext}>Withdraw from your campaigns</Text>
+              </View>
+              <Text style={styles.settingsArrow}>›</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity 
             style={styles.dashboardItem}
             onPress={() => navigation.navigate('Explore')}
@@ -752,41 +768,6 @@ const ProfileScreen = ({ navigation }) => {
               </View>
             </>
           )}
-        </View>
-
-        {/* Settings Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Settings</Text>
-          
-          <TouchableOpacity style={styles.settingsItem}>
-            <Text style={styles.settingsIcon}>🔔</Text>
-            <Text style={styles.settingsText}>Notifications</Text>
-            <Text style={styles.settingsArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.settingsItem}>
-            <Text style={styles.settingsIcon}>🔒</Text>
-            <Text style={styles.settingsText}>Security & Privacy</Text>
-            <Text style={styles.settingsArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.settingsItem}>
-            <Text style={styles.settingsIcon}>💳</Text>
-            <Text style={styles.settingsText}>Payment Methods</Text>
-            <Text style={styles.settingsArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.settingsItem}>
-            <Text style={styles.settingsIcon}>❓</Text>
-            <Text style={styles.settingsText}>Help & Support</Text>
-            <Text style={styles.settingsArrow}>›</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.settingsItem}>
-            <Text style={styles.settingsIcon}>📄</Text>
-            <Text style={styles.settingsText}>Terms & Conditions</Text>
-            <Text style={styles.settingsArrow}>›</Text>
-          </TouchableOpacity>
         </View>
 
         {/* Logout Button */}

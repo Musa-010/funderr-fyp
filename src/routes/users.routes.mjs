@@ -2,7 +2,6 @@ import express from 'express';
 import User from '../models/User.mjs';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
-import NotificationService from '../services/NotificationService.mjs';
 
 // Load environment variables
 dotenv.config();
@@ -188,9 +187,6 @@ router.put('/:id', authenticate, async (req, res) => {
       updatedAt: new Date()
     };
     
-    // Flag to check if we need to notify admins
-    let notifyAdmins = false;
-    
     // If updating organization details for campaign_creator, set approval status to pending
     if (req.user.role === 'campaign_creator' && 
         (otherFields.organizationName || otherFields.organizationDescription || 
@@ -199,7 +195,6 @@ router.put('/:id', authenticate, async (req, res) => {
       updateData.approvedBy = null;
       updateData.approvalDate = null;
       updateData.rejectionReason = null;
-      notifyAdmins = true;
     }
     
     // Update user in database
@@ -211,15 +206,6 @@ router.put('/:id', authenticate, async (req, res) => {
     
     if (!updatedUser) {
       return res.status(404).json({ message: 'User not found' });
-    }
-    
-    // Notify admins about new profile pending approval
-    if (notifyAdmins) {
-      try {
-        await NotificationService.notifyNewProfilePending(updatedUser);
-      } catch (notifError) {
-        console.error('Failed to send profile pending notification:', notifError);
-      }
     }
     
     res.status(200).json(updatedUser);
@@ -325,13 +311,6 @@ router.put('/:id/approve', authenticate, async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
     
-    // Send notification to the approved user
-    try {
-      await NotificationService.notifyProfileApproved(updatedUser._id);
-    } catch (notifError) {
-      console.error('Failed to send approval notification:', notifError);
-    }
-    
     res.status(200).json({ 
       message: 'User approved successfully',
       user: updatedUser 
@@ -367,13 +346,6 @@ router.put('/:id/reject', authenticate, async (req, res) => {
     
     if (!updatedUser) {
       return res.status(404).json({ message: 'User not found' });
-    }
-    
-    // Send notification to the rejected user
-    try {
-      await NotificationService.notifyProfileRejected(updatedUser._id, reason || 'No reason provided');
-    } catch (notifError) {
-      console.error('Failed to send rejection notification:', notifError);
     }
     
     res.status(200).json({ 

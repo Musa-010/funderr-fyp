@@ -1,20 +1,39 @@
 /**
  * Mobile API Service
  * Self-contained API configuration for mobile app
+ * Uses dynamic IP detection from Expo
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import axios from 'axios';
+import Constants from 'expo-constants';
 
-// Get platform-specific API URL
+// Dynamic API URL configuration - automatically detects IP from Expo
 const getApiUrl = () => {
-  if (Platform.OS === 'android') {
-    // For Android emulator use 10.0.2.2, for physical device use your IP
-    return 'http://172.20.53.235:3001/api';
-  } else if (Platform.OS === 'ios') {
-    return 'http://172.20.53.235:3001/api';
+  // For development with Expo - automatically get IP from Metro bundler
+  if (__DEV__) {
+    // Get the debugger host which contains the IP of the machine running Metro
+    const debuggerHost = Constants.expoConfig?.hostUri || Constants.manifest?.debuggerHost;
+    
+    if (debuggerHost) {
+      // Extract IP from debuggerHost (format: "192.168.1.10:8081")
+      const ip = debuggerHost.split(':')[0];
+      console.log('🌐 Dynamic API URL detected:', `http://${ip}:3001/api`);
+      return `http://${ip}:3001/api`;
+    }
+    
+    // Fallback for different platforms
+    if (Platform.OS === 'android') {
+      // Android emulator uses 10.0.2.2 to access host machine
+      return 'http://10.0.2.2:3001/api';
+    } else if (Platform.OS === 'ios') {
+      // iOS simulator can use localhost
+      return 'http://localhost:3001/api';
+    }
   }
+  
+  // Production URL (update this when you deploy to production)
   return 'http://localhost:3001/api';
 };
 
@@ -111,8 +130,28 @@ export const campaignApi = {
     const response = await apiClient.get(`/campaigns/user/${userId}`);
     return response.data;
   },
+  getMyCampaigns: async () => {
+    const userId = await getUserId();
+    if (!userId) throw new Error('User not authenticated');
+    const response = await apiClient.get(`/campaigns/user/${userId}`);
+    return response.data;
+  },
   recordDonation: async (donationData) => {
-    const response = await apiClient.post('/campaigns/donate', donationData);
+    const { campaignId, amount, transactionHash, walletAddress, message } = donationData;
+    const response = await apiClient.post(`/campaigns/${campaignId}/donate`, {
+      amount,
+      transactionHash,
+      walletAddress,
+      message
+    });
+    return response.data;
+  },
+  getCampaignDonations: async (campaignId) => {
+    const response = await apiClient.get(`/campaigns/${campaignId}/donations`);
+    return response.data;
+  },
+  updateCampaignBlockchain: async (campaignId, blockchainData) => {
+    const response = await apiClient.put(`/campaigns/${campaignId}/blockchain`, blockchainData);
     return response.data;
   },
 };
@@ -185,36 +224,6 @@ export const authApi = {
   },
 };
 
-// Notification API
-export const notificationApi = {
-  getNotifications: async (page = 1, limit = 20, unreadOnly = false) => {
-    const response = await apiClient.get('/notifications', { 
-      params: { page, limit, unreadOnly } 
-    });
-    return response.data;
-  },
-  getUnreadCount: async () => {
-    const response = await apiClient.get('/notifications/unread-count');
-    return response.data;
-  },
-  markAsRead: async (notificationId) => {
-    const response = await apiClient.put(`/notifications/${notificationId}/read`);
-    return response.data;
-  },
-  markAllAsRead: async () => {
-    const response = await apiClient.put('/notifications/read-all');
-    return response.data;
-  },
-  deleteNotification: async (notificationId) => {
-    const response = await apiClient.delete(`/notifications/${notificationId}`);
-    return response.data;
-  },
-  deleteAllNotifications: async () => {
-    const response = await apiClient.delete('/notifications');
-    return response.data;
-  },
-};
-
 // Combined API service
 export const ApiService = {
   // Campaign
@@ -223,7 +232,10 @@ export const ApiService = {
   listCampaigns: campaignApi.listCampaigns,
   getCampaignById: campaignApi.getCampaignById,
   getUserCampaigns: campaignApi.getUserCampaigns,
+  getMyCampaigns: campaignApi.getMyCampaigns,
   recordDonation: campaignApi.recordDonation,
+  getCampaignDonations: campaignApi.getCampaignDonations,
+  updateCampaignBlockchain: campaignApi.updateCampaignBlockchain,
   
   // User
   getUserProfile: userApi.getUserProfile,
@@ -240,14 +252,6 @@ export const ApiService = {
   requestSignupCode: authApi.requestSignupCode,
   verifySignupCode: authApi.verifySignupCode,
   verifyResetCode: authApi.verifyResetCode,
-  
-  // Notifications
-  getNotifications: notificationApi.getNotifications,
-  getUnreadCount: notificationApi.getUnreadCount,
-  markNotificationAsRead: notificationApi.markAsRead,
-  markAllNotificationsAsRead: notificationApi.markAllAsRead,
-  deleteNotification: notificationApi.deleteNotification,
-  deleteAllNotifications: notificationApi.deleteAllNotifications,
 };
 
 export { storage, getToken, getUserId, getApiUrl };
