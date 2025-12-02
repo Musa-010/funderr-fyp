@@ -1,6 +1,7 @@
 import express from 'express';
 import Campaign from '../models/Campaign.mjs';
 import User from '../models/User.mjs';
+import Notification from '../models/Notification.mjs';
 import jwt from 'jsonwebtoken';
 import dotenv from 'dotenv';
 import blockchainService from '../services/BlockchainService.mjs';
@@ -206,6 +207,32 @@ router.put('/:id/approve', authenticate, requireAdmin, async (req, res) => {
     campaign.approvedAt = new Date();
     campaign.approvedBy = req.user._id;
     await campaign.save();
+
+    // Notify all donors about new campaign launch
+    try {
+      const donors = await User.find({ role: 'donor', status: { $ne: 'restricted' } });
+      console.log(`📢 Notifying ${donors.length} donors about new campaign: "${campaign.title}"`);
+      
+      for (const donor of donors) {
+        await Notification.createNotification({
+          userId: donor._id,
+          type: 'NEW_CAMPAIGN',
+          title: 'New Campaign Launched! 🚀',
+          message: `A new campaign "${campaign.title}" has been launched. Check it out and make a difference!`,
+          icon: '🆕',
+          data: {
+            campaignId: campaign._id,
+            campaignTitle: campaign.title,
+            campaignGoal: campaign.goal,
+            campaignCategory: campaign.category
+          }
+        });
+      }
+      console.log(`✅ Sent notifications to ${donors.length} donors`);
+    } catch (notifyError) {
+      console.error('⚠️ Failed to notify donors:', notifyError);
+      // Don't fail the campaign approval if notifications fail
+    }
     
     res.status(200).json({
       success: true,
