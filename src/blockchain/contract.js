@@ -8,25 +8,81 @@ let FunderrCampaignArtifact = null;
 try {
   FunderrFactoryArtifact = require("../blockchain/artifacts/contracts/FunderrFactory.sol/FunderrFactory.json");
   FunderrCampaignArtifact = require("../blockchain/artifacts/contracts/FunderrCampaign.sol/FunderrCampaign.json");
+  console.log("✅ Loaded contract ABIs from artifacts");
+  console.log("Campaign ABI functions:", FunderrCampaignArtifact?.abi?.filter(x => x.type === 'function').map(x => x.name));
 } catch (e) {
-  console.warn("Factory Pattern artifacts not found, using fallback ABIs");
+  console.warn("Factory Pattern artifacts not found, using fallback ABIs", e);
 }
 
 // Campaign ABI for individual campaign contracts (Factory Pattern)
+// Using full ABI to ensure all functions are available
 const CAMPAIGN_ABI = FunderrCampaignArtifact?.abi || [
-  "function donate(string memory _message) external payable",
-  "function donateSimple() external payable",
-  "function withdraw() external",
-  "function claimRefund() external",
-  "function getCampaignDetails() external view returns (address, string, string, uint256, uint256, uint256, uint256, bool, bool, string)",
-  "function getBalance() external view returns (uint256)",
-  "function getDonationAmount(address _donor) external view returns (uint256)",
-  "function getProgress() external view returns (uint256)",
-  "function raised() external view returns (uint256)",
-  "function goal() external view returns (uint256)",
-  "function creator() external view returns (address)",
-  "function active() external view returns (bool)",
-  "function withdrawn() external view returns (bool)"
+  // Donate functions
+  {
+    "inputs": [{"internalType": "string", "name": "_message", "type": "string"}],
+    "name": "donate",
+    "outputs": [],
+    "stateMutability": "payable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "donateSimple",
+    "outputs": [],
+    "stateMutability": "payable",
+    "type": "function"
+  },
+  // Withdraw function
+  {
+    "inputs": [],
+    "name": "withdraw",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  // View functions
+  {
+    "inputs": [],
+    "name": "raised",
+    "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "goal",
+    "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getBalance",
+    "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "creator",
+    "outputs": [{"internalType": "address", "name": "", "type": "address"}],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "active",
+    "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "withdrawn",
+    "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+    "stateMutability": "view",
+    "type": "function"
+  }
 ];
 
 // Factory ABI
@@ -87,7 +143,25 @@ export const getCampaignContract = async (campaignAddress) => {
 // Get Campaign contract instance with signer for write operations
 export const getCampaignContractWithSigner = async (campaignAddress, signer) => {
   try {
-    return new ethers.Contract(campaignAddress, CAMPAIGN_ABI, signer);
+    console.log("📝 Creating campaign contract with signer...");
+    console.log("Campaign address:", campaignAddress);
+    console.log("CAMPAIGN_ABI type:", typeof CAMPAIGN_ABI);
+    console.log("CAMPAIGN_ABI is array:", Array.isArray(CAMPAIGN_ABI));
+    console.log("CAMPAIGN_ABI length:", CAMPAIGN_ABI?.length);
+    
+    const contract = new ethers.Contract(campaignAddress, CAMPAIGN_ABI, signer);
+    
+    // Log available functions
+    if (contract.interface) {
+      const functions = Object.keys(contract.interface.functions || {});
+      console.log("Contract functions available:", functions);
+    }
+    
+    // Check if donateSimple exists
+    console.log("Has donateSimple:", typeof contract.donateSimple === 'function');
+    console.log("Has donate:", typeof contract.donate === 'function');
+    
+    return contract;
   } catch (error) {
     console.error("Failed to create campaign contract with signer:", error);
     throw error;
