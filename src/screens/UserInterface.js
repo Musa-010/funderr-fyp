@@ -556,13 +556,19 @@ const UserInterface = ({ navigation }) => {
     try {
       const data = await ApiService.getCampaignSpendings(campaignId);
       setCampaignSpendings(data.spendings || []);
-      setSpendingsTotalSpent(data.totalSpent || 0);
-      setSpendingsRemainingFunds(data.remainingFunds || 0);
+      const totalSpent = data.totalSpent || 0;
+      setSpendingsTotalSpent(totalSpent);
+      // Calculate remaining funds from blockchain raised amount (selectedCampaign.raised)
+      // not from MongoDB's amountRaised which may be out of sync
+      const campaignRaised = selectedCampaign?.raised || selectedCampaign?.amountRaised || data.amountRaised || 0;
+      setSpendingsRemainingFunds(Math.max(0, campaignRaised - totalSpent));
     } catch (error) {
       console.error('Error fetching spendings:', error);
       setCampaignSpendings([]);
       setSpendingsTotalSpent(0);
-      setSpendingsRemainingFunds(0);
+      // Even on error, try to use selectedCampaign.raised if available
+      const campaignRaised = selectedCampaign?.raised || selectedCampaign?.amountRaised || 0;
+      setSpendingsRemainingFunds(campaignRaised);
     } finally {
       setSpendingsLoading(false);
     }
@@ -646,12 +652,14 @@ const UserInterface = ({ navigation }) => {
       const uploadResponse = await ApiService.uploadSpendingReceipt(formData);
       
       // Then add the spending record
+      // Include blockchain raised amount so backend can validate correctly
       const spendingData = {
         description: spendingDescription.trim(),
         amount: amt,
         receiptUrl: uploadResponse.url,
         receiptPublicId: uploadResponse.public_id,
         category: spendingCategory,
+        blockchainRaised: campaignRaised, // Send blockchain raised amount for accurate validation
       };
 
       await ApiService.addSpending(campaignId, spendingData);
@@ -1162,6 +1170,22 @@ const UserInterface = ({ navigation }) => {
       return updated;
     });
 
+    // Record donation to notify admin and campaign creator
+    (async () => {
+      try {
+        await ApiService.recordDonation({
+          campaignId: campaignId,
+          amount: amt,
+          message: '', // Could add donation message field later
+          transactionHash: blockchainTxHash || '',
+          isAnonymous: false // Could add anonymous option later
+        });
+        console.log('✅ Donation recorded for notifications');
+      } catch (e) {
+        console.warn('Failed to record donation for notifications:', e);
+      }
+    })();
+
     // Close modal and reset amount
     setShowCampaignModal(false);
     setSelectedCampaign(null);
@@ -1422,9 +1446,30 @@ const UserInterface = ({ navigation }) => {
       headerShown: false
     });
   }, [navigation]);
+
+  // Calculate stats for dashboard
+  const dashboardStats = React.useMemo(() => {
+    const activeCampaigns = userCampaigns.filter(c => c.status === 'approved' && (c.raised || 0) < (c.goal || Infinity));
+    const completedCampaigns = userCampaigns.filter(c => c.status === 'approved' && (c.raised || 0) >= (c.goal || Infinity));
+    const totalRaised = userCampaigns.reduce((sum, c) => sum + (c.raised || c.amountRaised || 0), 0);
+    const totalContributors = donatedCampaigns.length + userCampaigns.reduce((sum, c) => sum + (c.contributorsCount || 0), 0);
+    
+    return {
+      totalRaised,
+      activeCount: activeCampaigns.length,
+      totalContributors,
+      completedCount: completedCampaigns.length,
+      activeCampaigns,
+      completedCampaigns,
+    };
+  }, [userCampaigns, donatedCampaigns]);
+
+  // Dashboard tab state
+  const [dashboardTab, setDashboardTab] = useState('active');
   
   return (
-  <View style={{flex: 1}}>
+  <View style={{flex: 1, backgroundColor: '#f9fafb'}}>
+    <StatusBar barStyle="dark-content" backgroundColor="#f9fafb" />
     
       {/* Only render Campaign History Modal and its container when showHistory is true */}
       {showHistory && (
@@ -2042,9 +2087,6 @@ const UserInterface = ({ navigation }) => {
       <View style={styles.backgroundPatterns}>
         <Animatable.View animation="pulse" iterationCount="infinite" duration={3000} style={[styles.bgPattern, styles.bgPattern1]} />
         <Animatable.View animation="bounceIn" iterationCount="infinite" duration={3000} delay={1000} style={[styles.bgPattern, styles.bgPattern2]} />
-        <Animatable.View animation="pulse" iterationCount="infinite" duration={4000} delay={2000} style={[styles.bgPattern, styles.bgPattern3]} />
-        <Animatable.View animation="pulse" iterationCount="infinite" duration={3000} delay={1500} style={[styles.bgPattern, styles.bgPattern4]} />
-        <Animatable.View animation="bounceIn" iterationCount="infinite" duration={5000} delay={3000} style={[styles.bgPattern, styles.bgPattern5]} />
       </View>
       <SafeAreaView style={[styles.safeArea, {flex: 1}]}>      
         {/* Modern Header - Properly Aligned */}
@@ -2057,12 +2099,12 @@ const UserInterface = ({ navigation }) => {
                 style={styles.homeButton}
               >
                 <LinearGradient
-                  colors={['#9370DB', '#14b8a6']}
+                  colors={['#14b8a6', '#0d9488']}
                   style={styles.homeIconGradient}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                 >
-                  <Ionicons name="home" size={24} color="#fff" />
+                  <Ionicons name="home" size={22} color="#fff" />
                 </LinearGradient>
               </TouchableOpacity>
             </View>
@@ -2075,10 +2117,10 @@ const UserInterface = ({ navigation }) => {
               style={styles.headerCenter}
             >
               <LinearGradient
-                colors={['#14b8a6', '#2563eb']}
+                colors={['#14b8a6', '#0d9488']}
                 style={styles.logoCircle}
               >
-                <MaterialIcons name="favorite" size={24} color="white" />
+                <MaterialIcons name="favorite" size={22} color="white" />
               </LinearGradient>
               <Animatable.Text 
                 animation="fadeInDown" 
@@ -2097,7 +2139,7 @@ const UserInterface = ({ navigation }) => {
                   style={styles.headerIconButton}
                   onPress={() => navigation.navigate('AdminPortal')}
                 >
-                  <Ionicons name="shield-checkmark" size={24} color="#6b7280" />
+                  <Ionicons name="shield-checkmark" size={22} color="#6b7280" />
                 </TouchableOpacity>
               )}
               
@@ -2107,12 +2149,12 @@ const UserInterface = ({ navigation }) => {
                   onPress={() => setWalletModalOpen(true)}
                 >
                   <LinearGradient
-                    colors={walletConnected ? ['#10b981', '#14b8a6'] : ['#9370DB', '#14b8a6']}
+                    colors={walletConnected ? ['#10b981', '#14b8a6'] : ['#6b7280', '#9ca3af']}
                     style={styles.headerIconGradient}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
                   >
-                    <Ionicons name="wallet" size={24} color="#fff" />
+                    <Ionicons name="wallet" size={22} color="#fff" />
                   </LinearGradient>
                 </TouchableOpacity>
               )}
@@ -2122,12 +2164,12 @@ const UserInterface = ({ navigation }) => {
                 onPress={handleProfileOpen}
               >
                 <LinearGradient
-                  colors={['#9370DB', '#14b8a6']}
+                  colors={['#14b8a6', '#0d9488']}
                   style={styles.headerIconGradient}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                 >
-                  <Ionicons name="person-circle" size={24} color="#fff" />
+                  <Ionicons name="person-circle" size={22} color="#fff" />
                 </LinearGradient>
               </TouchableOpacity>
             </View>
@@ -2139,97 +2181,372 @@ const UserInterface = ({ navigation }) => {
         contentContainerStyle={styles.scrollViewContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Section - HomeScreen Style */}
-        <View style={styles.heroSection}>
-          <View style={styles.heroBackgroundElements}>
-            <Animatable.View animation="pulse" iterationCount="infinite" duration={6000} style={styles.heroBackground1} />
-            <Animatable.View animation="pulse" iterationCount="infinite" duration={8000} style={styles.heroBackground2} />
-          </View>
-          
-          <View style={styles.heroGrid}>
-            <Animatable.View
-              animation="fadeInUp" 
-              duration={1000} 
-              delay={300}
-              style={styles.heroTextContainer}
-            >
-              <Text style={styles.heroTitle}>
-                Fund Dreams.{'\n'}
-                <Text style={styles.heroTitleGradient}>Change Lives.</Text>
+        {/* Dashboard Header Section */}
+        <View style={styles.dashboardHeader}>
+          <Animatable.View animation="fadeInDown" duration={800} style={styles.dashboardHeaderContent}>
+            <View style={styles.dashboardTitleSection}>
+              <Text style={styles.dashboardTitle}>
+                {userRole === 'campaign_creator' ? 'Creator Dashboard' : 'Donor Dashboard'}
               </Text>
-              <Text style={styles.heroSubtitle}>
-                Connect with meaningful projects and make a lasting impact through secure, transparent crowdfunding.
+              <Text style={styles.dashboardSubtitle}>
+                {userRole === 'campaign_creator' 
+                  ? 'Manage your campaigns and track performance'
+                  : 'Manage your donations and discover campaigns'}
               </Text>
+            </View>
+            
+            <View style={styles.dashboardActions}>
+              <TouchableOpacity
+                style={styles.walletActionButton}
+                onPress={() => setWalletModalOpen(true)}
+              >
+                <Ionicons name="wallet-outline" size={18} color="#374151" />
+                <Text style={styles.walletActionText}>
+                  {walletConnected ? `${walletAddress?.slice(0, 6)}...${walletAddress?.slice(-4)}` : 'Connect Wallet'}
+                </Text>
+              </TouchableOpacity>
               
-              {/* Action Buttons */}
-              <View style={styles.heroButtonContainer}>
-                {userRole === 'campaign_creator' ? (
-                  <Animatable.View animation="fadeIn" duration={800} delay={800} style={styles.heroButtonsGroup}>
-                    <TouchableOpacity 
-                      style={styles.primaryActionButton}
-                      onPress={handleStartCampaign}
-                    >
-                      <LinearGradient
-                        colors={['#14b8a6', '#2563eb']}
-                        style={styles.primaryActionButtonGradient}
-                      >
-                        <MaterialIcons name="rocket-launch" size={20} color="white" style={{marginRight: 8}} />
-                        <Text style={styles.primaryActionButtonText}>Start Campaign</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                    
-                    <TouchableOpacity
-                      style={styles.secondaryActionButton}
-                      onPress={() => setShowHistory(true)}
-                    >
-                      <MaterialIcons name="history" size={20} color="#14b8a6" style={{marginRight: 8}} />
-                      <Text style={styles.secondaryActionButtonText}>History</Text>
-                    </TouchableOpacity>
-                    
-                    <TouchableOpacity 
-                      style={styles.outlineActionButton}
-                      onPress={handleExplore}
-                    >
-                      <MaterialIcons name="explore" size={20} color="#14b8a6" style={{marginRight: 8}} />
-                      <Text style={styles.outlineActionButtonText}>Explore</Text>
-                    </TouchableOpacity>
-                  </Animatable.View>
-                ) : (
-                  <Animatable.View animation="fadeIn" duration={800} delay={600}>
-                    <TouchableOpacity 
-                      style={styles.primaryActionButton}
-                      onPress={handleExplore}
-                    >
-                      <LinearGradient
-                        colors={['#14b8a6', '#2563eb']}
-                        style={styles.primaryActionButtonGradient}
-                      >
-                        <MaterialIcons name="explore" size={20} color="white" style={{marginRight: 8}} />
-                        <Text style={styles.primaryActionButtonText}>Explore Campaigns</Text>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                  </Animatable.View>
-                )}
-              </View>
-            </Animatable.View>
-          </View>
+              {userRole === 'campaign_creator' && (
+                <TouchableOpacity
+                  style={styles.createCampaignButton}
+                  onPress={handleStartCampaign}
+                >
+                  <LinearGradient
+                    colors={['#14b8a6', '#0d9488']}
+                    style={styles.createCampaignGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                  >
+                    <Ionicons name="add" size={18} color="#fff" />
+                    <Text style={styles.createCampaignText}>Create Campaign</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              )}
+            </View>
+          </Animatable.View>
         </View>
 
-        {/* Quote Container - HomeScreen Style */}
-        <Animatable.View 
-          animation="fadeInUp" 
-          duration={1000} 
-          delay={900}
-          style={styles.quoteContainer}
-        >
-          <View style={styles.quoteCard}>
-            <MaterialIcons name="format-quote" size={28} color="#14b8a6" style={styles.quoteIcon} />
-            <Text style={styles.quoteText}>
-              "{CROWDFUNDING_QUOTE}"
-            </Text>
-            <Text style={styles.quoteAuthor}>— Inspiration for Change</Text>
+        {/* Stats Grid */}
+        <Animatable.View animation="fadeInUp" duration={800} delay={200} style={styles.statsGrid}>
+          <TouchableOpacity style={styles.statCard}>
+            <View style={styles.statCardHeader}>
+              <Text style={styles.statCardLabel}>Total Raised</Text>
+              <View style={[styles.statCardIcon, {backgroundColor: 'rgba(20, 184, 166, 0.1)'}]}>
+                <Ionicons name="trending-up" size={18} color="#14b8a6" />
+              </View>
+            </View>
+            <Text style={styles.statCardValue}>{dashboardStats.totalRaised.toFixed(2)} ETH</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity style={styles.statCard}>
+            <View style={styles.statCardHeader}>
+              <Text style={styles.statCardLabel}>Active Campaigns</Text>
+              <View style={[styles.statCardIcon, {backgroundColor: 'rgba(59, 130, 246, 0.1)'}]}>
+                <Ionicons name="rocket-outline" size={18} color="#3b82f6" />
+              </View>
+            </View>
+            <Text style={styles.statCardValue}>{dashboardStats.activeCount}</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity style={styles.statCard}>
+            <View style={styles.statCardHeader}>
+              <Text style={styles.statCardLabel}>Total Contributors</Text>
+              <View style={[styles.statCardIcon, {backgroundColor: 'rgba(168, 85, 247, 0.1)'}]}>
+                <Ionicons name="people-outline" size={18} color="#a855f7" />
+              </View>
+            </View>
+            <Text style={styles.statCardValue}>{dashboardStats.totalContributors}</Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity style={styles.statCard}>
+            <View style={styles.statCardHeader}>
+              <Text style={styles.statCardLabel}>Completed</Text>
+              <View style={[styles.statCardIcon, {backgroundColor: 'rgba(34, 197, 94, 0.1)'}]}>
+                <Ionicons name="checkmark-circle-outline" size={18} color="#22c55e" />
+              </View>
+            </View>
+            <Text style={styles.statCardValue}>{dashboardStats.completedCount}</Text>
+          </TouchableOpacity>
+        </Animatable.View>
+
+        {/* Dashboard Tabs */}
+        <Animatable.View animation="fadeInUp" duration={800} delay={400} style={styles.dashboardTabsContainer}>
+          <View style={styles.dashboardTabsList}>
+            <TouchableOpacity
+              style={[styles.dashboardTab, dashboardTab === 'active' && styles.dashboardTabActive]}
+              onPress={() => setDashboardTab('active')}
+            >
+              <Text style={[styles.dashboardTabText, dashboardTab === 'active' && styles.dashboardTabTextActive]}>Active</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.dashboardTab, dashboardTab === 'completed' && styles.dashboardTabActive]}
+              onPress={() => setDashboardTab('completed')}
+            >
+              <Text style={[styles.dashboardTabText, dashboardTab === 'completed' && styles.dashboardTabTextActive]}>Completed</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.dashboardTab, dashboardTab === 'history' && styles.dashboardTabActive]}
+              onPress={() => setDashboardTab('history')}
+            >
+              <Text style={[styles.dashboardTabText, dashboardTab === 'history' && styles.dashboardTabTextActive]}>History</Text>
+            </TouchableOpacity>
           </View>
         </Animatable.View>
+
+        {/* Tab Content */}
+        {dashboardTab === 'active' && (
+          <Animatable.View animation="fadeIn" duration={500} style={styles.tabContent}>
+            <View style={styles.tabContentHeader}>
+              <Text style={styles.tabContentTitle}>Active Campaigns</Text>
+              {userRole === 'campaign_creator' && (
+                <TouchableOpacity onPress={handleStartCampaign} style={styles.tabHeaderButton}>
+                  <Text style={styles.tabHeaderButtonText}>Create New Campaign</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {trendingCampaigns.length === 0 && userCampaigns.filter(c => c.status === 'approved').length === 0 ? (
+              <View style={styles.emptyTabContent}>
+                <Ionicons name="rocket-outline" size={48} color="#d1d5db" />
+                <Text style={styles.emptyTabText}>No active campaigns</Text>
+                <Text style={styles.emptyTabSubtext}>
+                  {userRole === 'campaign_creator' 
+                    ? 'Create your first campaign to get started'
+                    : 'Explore campaigns to support a cause'}
+                </Text>
+                <TouchableOpacity 
+                  style={styles.emptyTabButton}
+                  onPress={userRole === 'campaign_creator' ? handleStartCampaign : handleExplore}
+                >
+                  <LinearGradient
+                    colors={['#14b8a6', '#0d9488']}
+                    style={styles.emptyTabButtonGradient}
+                  >
+                    <Text style={styles.emptyTabButtonText}>
+                      {userRole === 'campaign_creator' ? 'Create Campaign' : 'Explore Campaigns'}
+                    </Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.campaignsGrid}>
+                {(userRole === 'campaign_creator' ? userCampaigns.filter(c => c.status === 'approved') : trendingCampaigns).map((campaign, index) => {
+                  const progress = ((campaign.raised || campaign.amountRaised || 0) / (campaign.goal || 1)) * 100;
+                  const imageSource = getCampaignImageSource(campaign, true);
+                  const daysLeft = campaign.daysLeft || Math.max(0, Math.ceil((new Date(campaign.endDate) - new Date()) / (1000 * 60 * 60 * 24))) || 30;
+                  
+                  return (
+                    <Animatable.View 
+                      key={campaign._id || campaign.id || index}
+                      animation="fadeInUp"
+                      duration={600}
+                      delay={index * 100}
+                      style={styles.dashboardCampaignCard}
+                    >
+                      <View style={styles.dashboardCampaignImageContainer}>
+                        <Image
+                          source={imageSource}
+                          style={styles.dashboardCampaignImage}
+                          resizeMode="cover"
+                        />
+                      </View>
+                      
+                      <View style={styles.dashboardCampaignContent}>
+                        <Text style={styles.dashboardCampaignTitle} numberOfLines={1}>
+                          {campaign.title}
+                        </Text>
+                        <View style={styles.dashboardCampaignMeta}>
+                          <Ionicons name="time-outline" size={14} color="#6b7280" />
+                          <Text style={styles.dashboardCampaignMetaText}>{daysLeft} days remaining</Text>
+                        </View>
+                        
+                        <View style={styles.dashboardProgressSection}>
+                          <View style={styles.dashboardProgressHeader}>
+                            <Text style={styles.dashboardProgressLabel}>Progress</Text>
+                            <Text style={styles.dashboardProgressPercent}>{Math.min(100, progress).toFixed(0)}%</Text>
+                          </View>
+                          <View style={styles.dashboardProgressTrack}>
+                            <LinearGradient
+                              colors={['#14b8a6', '#0d9488']}
+                              style={[styles.dashboardProgressFill, { width: `${Math.min(100, progress)}%` }]}
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 0 }}
+                            />
+                          </View>
+                          <View style={styles.dashboardProgressFooter}>
+                            <Text style={styles.dashboardProgressRaised}>
+                              {(campaign.raised || campaign.amountRaised || 0).toFixed(2)} ETH raised
+                            </Text>
+                            <Text style={styles.dashboardProgressGoal}>
+                              of {(campaign.goal || 0).toFixed(2)} ETH
+                            </Text>
+                          </View>
+                        </View>
+                        
+                        <View style={styles.dashboardCampaignStats}>
+                          <View style={styles.dashboardCampaignStat}>
+                            <Ionicons name="people-outline" size={14} color="#6b7280" />
+                            <Text style={styles.dashboardCampaignStatText}>{campaign.contributorsCount || 0} contributors</Text>
+                          </View>
+                        </View>
+                        
+                        <View style={styles.dashboardCampaignActions}>
+                          <TouchableOpacity 
+                            style={styles.dashboardActionButtonOutline}
+                            onPress={() => handleViewSpendings()}
+                          >
+                            <Text style={styles.dashboardActionButtonOutlineText}>View Analytics</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity 
+                            style={styles.dashboardActionButtonFilled}
+                            onPress={() => { setSelectedCampaign(campaign); setShowCampaignModal(true); }}
+                          >
+                            <Text style={styles.dashboardActionButtonFilledText}>Manage</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    </Animatable.View>
+                  );
+                })}
+              </View>
+            )}
+          </Animatable.View>
+        )}
+
+        {dashboardTab === 'completed' && (
+          <Animatable.View animation="fadeIn" duration={500} style={styles.tabContent}>
+            <View style={styles.tabContentHeader}>
+              <Text style={styles.tabContentTitle}>Completed Campaigns</Text>
+            </View>
+
+            {dashboardStats.completedCampaigns.length === 0 ? (
+              <View style={styles.emptyTabContent}>
+                <Ionicons name="checkmark-done-circle-outline" size={48} color="#d1d5db" />
+                <Text style={styles.emptyTabText}>No completed campaigns yet</Text>
+                <Text style={styles.emptyTabSubtext}>Completed campaigns will appear here</Text>
+              </View>
+            ) : (
+              <View style={styles.completedCampaignsList}>
+                {dashboardStats.completedCampaigns.map((campaign, index) => (
+                  <Animatable.View 
+                    key={campaign._id || campaign.id || index}
+                    animation="fadeInUp"
+                    duration={600}
+                    delay={index * 100}
+                    style={styles.completedCampaignCard}
+                  >
+                    <View style={styles.completedCampaignHeader}>
+                      <View style={styles.completedCampaignInfo}>
+                        <Text style={styles.completedCampaignTitle}>{campaign.title}</Text>
+                        <Text style={styles.completedCampaignDate}>
+                          Completed on {new Date(campaign.completedDate || campaign.updatedAt).toLocaleDateString()}
+                        </Text>
+                      </View>
+                      <View style={styles.completedBadge}>
+                        <Ionicons name="checkmark-circle" size={18} color="#22c55e" />
+                        <Text style={styles.completedBadgeText}>Funded</Text>
+                      </View>
+                    </View>
+                    
+                    <View style={styles.completedCampaignStats}>
+                      <View style={styles.completedStat}>
+                        <Text style={styles.completedStatLabel}>Amount Raised</Text>
+                        <Text style={[styles.completedStatValue, {color: '#14b8a6'}]}>
+                          {(campaign.raised || campaign.amountRaised || 0).toFixed(2)} ETH
+                        </Text>
+                      </View>
+                      <View style={styles.completedStat}>
+                        <Text style={styles.completedStatLabel}>Contributors</Text>
+                        <Text style={styles.completedStatValue}>{campaign.contributorsCount || 0}</Text>
+                      </View>
+                      <View style={styles.completedStat}>
+                        <Text style={styles.completedStatLabel}>Success Rate</Text>
+                        <Text style={styles.completedStatValue}>100%</Text>
+                      </View>
+                    </View>
+                    
+                    <View style={styles.completedCampaignActions}>
+                      <TouchableOpacity style={styles.completedActionButton}>
+                        <Text style={styles.completedActionButtonText}>View Report</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.completedActionButton}>
+                        <Text style={styles.completedActionButtonText}>Share Success</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </Animatable.View>
+                ))}
+              </View>
+            )}
+          </Animatable.View>
+        )}
+
+        {dashboardTab === 'history' && (
+          <Animatable.View animation="fadeIn" duration={500} style={styles.tabContent}>
+            <View style={styles.historyCard}>
+              <View style={styles.historyCardHeader}>
+                <Text style={styles.historyCardTitle}>All Campaigns Timeline</Text>
+                <Text style={styles.historyCardSubtitle}>Complete history of your fundraising journey</Text>
+              </View>
+              
+              <View style={styles.historyTimeline}>
+                {userCampaigns.length === 0 ? (
+                  <View style={styles.emptyTabContent}>
+                    <Ionicons name="time-outline" size={48} color="#d1d5db" />
+                    <Text style={styles.emptyTabText}>No campaign history</Text>
+                    <Text style={styles.emptyTabSubtext}>Your campaign history will appear here</Text>
+                  </View>
+                ) : (
+                  userCampaigns.map((campaign, index) => (
+                    <TouchableOpacity 
+                      key={campaign._id || campaign.id || index}
+                      style={styles.historyTimelineItem}
+                      onPress={() => { setSelectedCampaign(campaign); setShowCampaignModal(true); }}
+                    >
+                      <View style={[
+                        styles.historyTimelineDot,
+                        { backgroundColor: campaign.status === 'approved' && (campaign.raised || 0) >= (campaign.goal || Infinity) 
+                            ? '#22c55e' 
+                            : campaign.status === 'approved' 
+                              ? '#14b8a6' 
+                              : campaign.status === 'rejected' 
+                                ? '#ef4444' 
+                                : '#f59e0b' 
+                        }
+                      ]} />
+                      <View style={styles.historyTimelineContent}>
+                        <Text style={styles.historyTimelineTitle}>{campaign.title}</Text>
+                        <Text style={styles.historyTimelineMeta}>
+                          {(campaign.raised || campaign.amountRaised || 0).toFixed(2)} ETH raised • {campaign.contributorsCount || 0} contributors
+                        </Text>
+                      </View>
+                      <TouchableOpacity style={styles.historyTimelineAction}>
+                        <Text style={styles.historyTimelineActionText}>View Details</Text>
+                      </TouchableOpacity>
+                    </TouchableOpacity>
+                  ))
+                )}
+              </View>
+            </View>
+          </Animatable.View>
+        )}
+
+        {/* Explore Section Button */}
+        {!showExplore && (
+          <Animatable.View animation="fadeInUp" duration={800} delay={600} style={styles.exploreButtonContainer}>
+            <TouchableOpacity onPress={handleExplore} style={styles.exploreButton}>
+              <LinearGradient
+                colors={['#14b8a6', '#0d9488']}
+                style={styles.exploreButtonGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+              >
+                <Ionicons name="compass-outline" size={20} color="#fff" />
+                <Text style={styles.exploreButtonText}>Explore All Campaigns</Text>
+                <Ionicons name="arrow-forward" size={20} color="#fff" />
+              </LinearGradient>
+            </TouchableOpacity>
+          </Animatable.View>
+        )}
 
       {/* Only render campaigns section when showExplore is true, nothing otherwise */}
       {showExplore ? (
@@ -3400,6 +3717,524 @@ const styles = StyleSheet.create({
     color: '#6b7280',
     lineHeight: 24,
   },
+
+  // Dashboard Header Styles
+  dashboardHeader: {
+    paddingHorizontal: 20,
+    paddingVertical: 24,
+  },
+  dashboardHeaderContent: {
+    flexDirection: Platform.OS === 'web' ? 'row' : 'column',
+    justifyContent: 'space-between',
+    alignItems: Platform.OS === 'web' ? 'center' : 'flex-start',
+    gap: 16,
+  },
+  dashboardTitleSection: {
+    flex: 1,
+  },
+  dashboardTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  dashboardSubtitle: {
+    fontSize: 14,
+    color: '#6b7280',
+  },
+  dashboardActions: {
+    flexDirection: 'row',
+    gap: 12,
+    flexWrap: 'wrap',
+  },
+  walletActionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+    minWidth: 140,
+  },
+  walletActionText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  createCampaignButton: {
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  createCampaignGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  createCampaignText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+  },
+
+  // Stats Grid
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 16,
+    gap: 12,
+    marginBottom: 24,
+  },
+  statCard: {
+    flex: 1,
+    minWidth: 150,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#f3f4f6',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  statCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  statCardLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#6b7280',
+  },
+  statCardIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  statCardValue: {
+    fontSize: 26,
+    fontWeight: '700',
+    color: '#111827',
+  },
+
+  // Dashboard Tabs
+  dashboardTabsContainer: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  dashboardTabsList: {
+    flexDirection: 'row',
+    backgroundColor: '#f3f4f6',
+    borderRadius: 10,
+    padding: 4,
+    maxWidth: 400,
+  },
+  dashboardTab: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  dashboardTabActive: {
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  dashboardTabText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#6b7280',
+  },
+  dashboardTabTextActive: {
+    color: '#111827',
+    fontWeight: '600',
+  },
+
+  // Tab Content
+  tabContent: {
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  tabContentHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  tabContentTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  tabHeaderButton: {
+    backgroundColor: '#14b8a6',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  tabHeaderButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+  },
+
+  // Empty Tab Content
+  emptyTabContent: {
+    alignItems: 'center',
+    paddingVertical: 48,
+    paddingHorizontal: 24,
+  },
+  emptyTabText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#6b7280',
+    marginTop: 16,
+  },
+  emptyTabSubtext: {
+    fontSize: 14,
+    color: '#9ca3af',
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  emptyTabButton: {
+    marginTop: 20,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  emptyTabButtonGradient: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  emptyTabButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+  },
+
+  // Campaigns Grid
+  campaignsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 16,
+  },
+
+  // Dashboard Campaign Card
+  dashboardCampaignCard: {
+    flex: 1,
+    minWidth: 280,
+    maxWidth: Platform.OS === 'web' ? '48%' : '100%',
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#f3f4f6',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  dashboardCampaignImageContainer: {
+    height: 160,
+    overflow: 'hidden',
+  },
+  dashboardCampaignImage: {
+    width: '100%',
+    height: '100%',
+  },
+  dashboardCampaignContent: {
+    padding: 16,
+  },
+  dashboardCampaignTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 8,
+  },
+  dashboardCampaignMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 16,
+  },
+  dashboardCampaignMetaText: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  dashboardProgressSection: {
+    marginBottom: 16,
+  },
+  dashboardProgressHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  dashboardProgressLabel: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  dashboardProgressPercent: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  dashboardProgressTrack: {
+    height: 8,
+    backgroundColor: '#f3f4f6',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  dashboardProgressFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  dashboardProgressFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  dashboardProgressRaised: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#14b8a6',
+  },
+  dashboardProgressGoal: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  dashboardCampaignStats: {
+    marginBottom: 16,
+  },
+  dashboardCampaignStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  dashboardCampaignStatText: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  dashboardCampaignActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  dashboardActionButtonOutline: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  dashboardActionButtonOutlineText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#374151',
+  },
+  dashboardActionButtonFilled: {
+    flex: 1,
+    backgroundColor: '#14b8a6',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  dashboardActionButtonFilledText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#fff',
+  },
+
+  // Completed Campaigns
+  completedCampaignsList: {
+    gap: 16,
+  },
+  completedCampaignCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#f3f4f6',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  completedCampaignHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 20,
+  },
+  completedCampaignInfo: {
+    flex: 1,
+  },
+  completedCampaignTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  completedCampaignDate: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  completedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  completedBadgeText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#22c55e',
+  },
+  completedCampaignStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingVertical: 16,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: '#f3f4f6',
+    marginBottom: 16,
+  },
+  completedStat: {
+    alignItems: 'center',
+  },
+  completedStatLabel: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginBottom: 4,
+  },
+  completedStatValue: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  completedCampaignActions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  completedActionButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  completedActionButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#374151',
+  },
+
+  // History Card
+  historyCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: '#f3f4f6',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  historyCardHeader: {
+    marginBottom: 20,
+  },
+  historyCardTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  historyCardSubtitle: {
+    fontSize: 14,
+    color: '#6b7280',
+  },
+  historyTimeline: {
+    gap: 12,
+  },
+  historyTimelineItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    backgroundColor: '#f9fafb',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#f3f4f6',
+    gap: 12,
+  },
+  historyTimelineDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  historyTimelineContent: {
+    flex: 1,
+  },
+  historyTimelineTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  historyTimelineMeta: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  historyTimelineAction: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  historyTimelineActionText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#6b7280',
+  },
+
+  // Explore Button
+  exploreButtonContainer: {
+    paddingHorizontal: 16,
+    marginBottom: 40,
+    alignItems: 'center',
+  },
+  exploreButton: {
+    borderRadius: 10,
+    overflow: 'hidden',
+    alignSelf: 'center',
+  },
+  exploreButtonGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    gap: 8,
+  },
+  exploreButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+  },
 });
 
 // NOTE: styles added below by patch - keep grouped for readability
@@ -3664,8 +4499,9 @@ const extraStyles = StyleSheet.create({
   primaryBtn: { 
     paddingVertical: 14, 
     paddingHorizontal: 24, 
-    borderRadius: 12,
-    shadowColor: '#9370DB',
+    borderRadius: 10,
+    backgroundColor: '#14b8a6',
+    shadowColor: '#14b8a6',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
@@ -3681,10 +4517,10 @@ const extraStyles = StyleSheet.create({
   closeLink: { 
     padding: 12,
     borderRadius: 8,
-    backgroundColor: 'rgba(148, 112, 219, 0.1)',
+    backgroundColor: 'rgba(20, 184, 166, 0.1)',
   },
   closeLinkText: { 
-    color: '#9370DB', 
+    color: '#14b8a6', 
     fontWeight: '600',
     fontSize: 15,
     textAlign: 'center',
@@ -3708,15 +4544,62 @@ const extraStyles = StyleSheet.create({
     opacity: 0.6,
   },
 
-  walletModal: { backgroundColor: '#fff', borderRadius: 12, padding: 18, width: '85%', maxWidth: 420 },
-  walletModalTitle: { fontSize: 18, fontWeight: 'bold', color: '#764ba2', marginBottom: 8 },
-  walletConnectedText: { marginBottom: 8 },
-  disconnectBtn: { backgroundColor: '#f44336', padding: 10, borderRadius: 8 },
-  disconnectBtnText: { color: '#fff' },
-  walletModalHelp: { marginBottom: 10 },
-  helpLink: { padding: 8 },
-  helpLinkText: { color: '#764ba2' },
-  closeModalLink: { marginTop: 12, alignSelf: 'flex-end' },
+  walletModal: { 
+    backgroundColor: '#fff', 
+    borderRadius: 16, 
+    padding: 24, 
+    width: '85%', 
+    maxWidth: 420,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  walletModalTitle: { 
+    fontSize: 20, 
+    fontWeight: '700', 
+    color: '#14b8a6', 
+    marginBottom: 12,
+  },
+  walletConnectedText: { 
+    marginBottom: 12,
+    fontSize: 14,
+    color: '#374151',
+  },
+  disconnectBtn: { 
+    backgroundColor: '#ef4444', 
+    padding: 12, 
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  disconnectBtnText: { 
+    color: '#fff',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  walletModalHelp: { 
+    marginBottom: 16,
+    fontSize: 14,
+    color: '#6b7280',
+    lineHeight: 20,
+  },
+  helpLink: { 
+    padding: 8,
+    marginTop: 8,
+  },
+  helpLinkText: { 
+    color: '#14b8a6',
+    fontSize: 13,
+  },
+  closeModalLink: { 
+    marginTop: 16, 
+    alignSelf: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 24,
+    backgroundColor: '#f3f4f6',
+    borderRadius: 8,
+  },
 
   reasonModal: { 
     backgroundColor: '#fff', 

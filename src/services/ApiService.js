@@ -391,4 +391,61 @@ export class ApiService {
       throw error;
     }
   }
+
+  // ===================== DONATION METHODS =====================
+
+  // Record a donation (notifies admin and campaign creator)
+  static async recordDonation(donationData) {
+    try {
+      const response = await api.post('/donations', donationData);
+      return response.data;
+    } catch (error) {
+      console.error('Record donation error:', error);
+      throw error;
+    }
+  }
+
+  // Get recent donations (admin only)
+  static async getRecentDonations(limit = 50) {
+    try {
+      const response = await api.get(`/donations/recent?limit=${limit}`);
+      return response.data;
+    } catch (error) {
+      console.error('Get recent donations error:', error);
+      throw error;
+    }
+  }
+
+  // Get donation statistics (admin only)
+  static async getDonationStats() {
+    try {
+      const response = await api.get('/donations/stats');
+      return response.data;
+    } catch (error) {
+      console.error('Get donation stats error:', error);
+      throw error;
+    }
+  }
+
+  // Get donations for a specific campaign
+  static async getCampaignDonations(campaignId, limit = 20) {
+    try {
+      const response = await api.get(`/donations/campaign/${campaignId}?limit=${limit}`);
+      return response.data;
+    } catch (error) {
+      console.error('Get campaign donations error:', error);
+      throw error;
+    }
+  }
+
+  // Get user's own donations
+  static async getMyDonations() {
+    try {
+      const response = await api.get('/donations/my');
+      return response.data;
+    } catch (error) {
+      console.error('Get my donations error:', error);
+      throw error;
+    }
+  }
 }

@@ -28,6 +28,11 @@ export default function AdminPortalScreen({ navigation }) {
   const [showRejectUserModal, setShowRejectUserModal] = useState(false);
   const [selectedCertificate, setSelectedCertificate] = useState(null);
   const [showCertificateModal, setShowCertificateModal] = useState(false);
+  
+  // Donation states
+  const [recentDonations, setRecentDonations] = useState([]);
+  const [donationStats, setDonationStats] = useState(null);
+  const [donationsLoading, setDonationsLoading] = useState(false);
 
   // Animation values
   const fadeAnim = useState(new Animated.Value(0))[0];
@@ -71,6 +76,17 @@ export default function AdminPortalScreen({ navigation }) {
         
         const pendingUserApprovals = await ApiService.getPendingApprovals();
         setPendingUsers(pendingUserApprovals);
+        
+        // Fetch recent donations and stats
+        try {
+          const donationsData = await ApiService.getRecentDonations(50);
+          setRecentDonations(donationsData.donations || []);
+          
+          const statsData = await ApiService.getDonationStats();
+          setDonationStats(statsData.stats || null);
+        } catch (donationError) {
+          console.error('Error fetching donations:', donationError);
+        }
       } catch (error) {
         console.error('Error fetching data:', error);
       } finally {
@@ -350,6 +366,21 @@ export default function AdminPortalScreen({ navigation }) {
                   )}
                   <Ionicons name="checkmark-done" size={20} color="#fff" style={styles.tabIcon} />
                   <Text style={styles.tabText}>Approvals</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity 
+                  onPress={() => setTab('donations')} 
+                  style={[styles.tab, tab === 'donations' && styles.activeTab]}
+                  activeOpacity={0.7}
+                >
+                  {tab === 'donations' && (
+                    <LinearGradient
+                      colors={['#8b5cf6', '#ec4899']}
+                      style={styles.activeTabGradient}
+                    />
+                  )}
+                  <Ionicons name="cash" size={20} color="#fff" style={styles.tabIcon} />
+                  <Text style={styles.tabText}>Donations</Text>
                 </TouchableOpacity>
               </LinearGradient>
             </View>
@@ -717,6 +748,116 @@ export default function AdminPortalScreen({ navigation }) {
                     </View>
                   </LinearGradient>
                 ))}
+              </View>
+            ) : tab === 'donations' ? (
+              <View style={styles.section}>
+                {/* Donation Stats */}
+                <View style={styles.donationStatsContainer}>
+                  <LinearGradient
+                    colors={['rgba(16, 185, 129, 0.9)', 'rgba(5, 150, 105, 0.9)']}
+                    style={styles.donationStatCard}
+                  >
+                    <Ionicons name="trending-up" size={28} color="#fff" />
+                    <Text style={styles.donationStatValue}>
+                      {donationStats?.allTime?.total?.toFixed(4) || '0'} ETH
+                    </Text>
+                    <Text style={styles.donationStatLabel}>Total Raised</Text>
+                    <Text style={styles.donationStatSubLabel}>
+                      {donationStats?.allTime?.count || 0} donations
+                    </Text>
+                  </LinearGradient>
+                  
+                  <LinearGradient
+                    colors={['rgba(139, 92, 246, 0.9)', 'rgba(124, 58, 237, 0.9)']}
+                    style={styles.donationStatCard}
+                  >
+                    <Ionicons name="today" size={28} color="#fff" />
+                    <Text style={styles.donationStatValue}>
+                      {donationStats?.today?.total?.toFixed(4) || '0'} ETH
+                    </Text>
+                    <Text style={styles.donationStatLabel}>Today</Text>
+                    <Text style={styles.donationStatSubLabel}>
+                      {donationStats?.today?.count || 0} donations
+                    </Text>
+                  </LinearGradient>
+                  
+                  <LinearGradient
+                    colors={['rgba(236, 72, 153, 0.9)', 'rgba(219, 39, 119, 0.9)']}
+                    style={styles.donationStatCard}
+                  >
+                    <Ionicons name="calendar" size={28} color="#fff" />
+                    <Text style={styles.donationStatValue}>
+                      {donationStats?.thisWeek?.total?.toFixed(4) || '0'} ETH
+                    </Text>
+                    <Text style={styles.donationStatLabel}>This Week</Text>
+                    <Text style={styles.donationStatSubLabel}>
+                      {donationStats?.thisWeek?.count || 0} donations
+                    </Text>
+                  </LinearGradient>
+                </View>
+
+                {/* Recent Donations Header */}
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Recent Donations</Text>
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{recentDonations.length}</Text>
+                  </View>
+                </View>
+
+                {recentDonations.length === 0 ? (
+                  <View style={styles.emptyState}>
+                    <Ionicons name="cash-outline" size={64} color="rgba(255,255,255,0.6)" />
+                    <Text style={styles.emptyText}>No donations yet</Text>
+                  </View>
+                ) : (
+                  recentDonations.map((donation, index) => (
+                    <LinearGradient
+                      key={donation._id || index}
+                      colors={['rgba(255,255,255,0.95)', 'rgba(255,255,255,0.85)']}
+                      style={styles.card}
+                    >
+                      <View style={styles.cardHeader}>
+                        <View style={styles.donationHeaderLeft}>
+                          <Ionicons name="heart" size={20} color="#ec4899" />
+                          <Text style={styles.donationAmount}>{donation.amount} ETH</Text>
+                        </View>
+                        <Text style={styles.donationTime}>
+                          {new Date(donation.createdAt).toLocaleDateString()}
+                        </Text>
+                      </View>
+                      <View style={styles.cardContent}>
+                        <View style={styles.infoRow}>
+                          <Ionicons name="person" size={16} color="#8b5cf6" />
+                          <Text style={styles.infoText}>
+                            From: {donation.isAnonymous ? 'Anonymous' : (donation.donorName || 'Unknown')}
+                          </Text>
+                        </View>
+                        <View style={styles.infoRow}>
+                          <Ionicons name="megaphone" size={16} color="#10b981" />
+                          <Text style={styles.infoText} numberOfLines={1}>
+                            To: {donation.campaignTitle || 'Campaign'}
+                          </Text>
+                        </View>
+                        {donation.message && (
+                          <View style={styles.donationMessageBox}>
+                            <Ionicons name="chatbubble-ellipses" size={14} color="#64748b" />
+                            <Text style={styles.donationMessage} numberOfLines={2}>
+                              "{donation.message}"
+                            </Text>
+                          </View>
+                        )}
+                        {donation.transactionHash && (
+                          <View style={styles.infoRow}>
+                            <Ionicons name="link" size={16} color="#3b82f6" />
+                            <Text style={styles.txHashText} numberOfLines={1}>
+                              Tx: {donation.transactionHash.slice(0, 10)}...{donation.transactionHash.slice(-8)}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    </LinearGradient>
+                  ))
+                )}
               </View>
             ) : null}
           </Animated.View>
@@ -1464,5 +1605,74 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.8)',
     marginTop: 12,
     fontWeight: '600',
+  },
+  // Donation styles
+  donationStatsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+    gap: 10,
+  },
+  donationStatCard: {
+    flex: 1,
+    borderRadius: 16,
+    padding: 16,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  donationStatValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#fff',
+    marginTop: 8,
+  },
+  donationStatLabel: {
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.9)',
+    marginTop: 4,
+    fontWeight: '600',
+  },
+  donationStatSubLabel: {
+    fontSize: 10,
+    color: 'rgba(255,255,255,0.7)',
+    marginTop: 2,
+  },
+  donationHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  donationAmount: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#10b981',
+  },
+  donationTime: {
+    fontSize: 12,
+    color: '#64748b',
+  },
+  donationMessageBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: 'rgba(100, 116, 139, 0.1)',
+    padding: 10,
+    borderRadius: 8,
+    marginTop: 8,
+    gap: 8,
+  },
+  donationMessage: {
+    flex: 1,
+    fontSize: 13,
+    color: '#64748b',
+    fontStyle: 'italic',
+  },
+  txHashText: {
+    fontSize: 12,
+    color: '#3b82f6',
+    fontFamily: 'monospace',
   },
 });
