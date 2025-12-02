@@ -213,6 +213,16 @@ const UserInterface = ({ navigation }) => {
   const [txError, setTxError] = useState(null);
   const [txAmount, setTxAmount] = useState('');
   const [txCampaignTitle, setTxCampaignTitle] = useState('');
+  // Notification states
+  const [notifications, setNotifications] = useState([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [showNotificationsPanel, setShowNotificationsPanel] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  // Toast notification state
+  const [toastVisible, setToastVisible] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
+  const [toastType, setToastType] = useState('success'); // success, error, warning, info
+  const toastAnimation = useRef(new Animated.Value(0)).current;
   // Extract the route name to determine which tab we're on
   const activeRoute = useRoute();
   // Listen for navigation params to trigger campaign refresh
@@ -555,6 +565,135 @@ const UserInterface = ({ navigation }) => {
     setShowExplore(true);
     setActiveTab('trending'); // Default to trending tab when opening explore
   };
+
+  // ===================== NOTIFICATION FUNCTIONS =====================
+  
+  // Show toast notification
+  const showToast = (message, type = 'success') => {
+    setToastMessage(message);
+    setToastType(type);
+    setToastVisible(true);
+    
+    // Animate toast in
+    Animated.sequence([
+      Animated.timing(toastAnimation, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+      Animated.delay(3000),
+      Animated.timing(toastAnimation, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      setToastVisible(false);
+    });
+  };
+
+  // Fetch notifications from API
+  const fetchNotifications = async () => {
+    setNotificationsLoading(true);
+    try {
+      const response = await ApiService.getNotifications();
+      console.log('🔔 Notifications response:', response);
+      if (response.success) {
+        setNotifications(response.notifications || []);
+        setUnreadNotificationCount(response.unreadCount || 0);
+        console.log('🔔 Loaded', response.notifications?.length || 0, 'notifications');
+      } else {
+        console.log('⚠️ Notifications response not successful:', response);
+      }
+    } catch (error) {
+      console.error('❌ Error fetching notifications:', error);
+    } finally {
+      setNotificationsLoading(false);
+    }
+  };
+
+  // Fetch unread notification count
+  const fetchUnreadCount = async () => {
+    try {
+      const response = await ApiService.getUnreadNotificationCount();
+      console.log('🔔 Unread count response:', response);
+      if (response.success) {
+        setUnreadNotificationCount(response.unreadCount || 0);
+      }
+    } catch (error) {
+      console.error('❌ Error fetching unread count:', error);
+    }
+  };
+
+  // Mark notification as read
+  const markNotificationAsRead = async (notificationId) => {
+    try {
+      await ApiService.markNotificationAsRead(notificationId);
+      setNotifications(prev => 
+        prev.map(n => n._id === notificationId ? { ...n, read: true } : n)
+      );
+      setUnreadNotificationCount(prev => Math.max(0, prev - 1));
+    } catch (error) {
+      console.error('Error marking notification as read:', error);
+    }
+  };
+
+  // Mark all notifications as read
+  const markAllNotificationsAsRead = async () => {
+    try {
+      await ApiService.markAllNotificationsAsRead();
+      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+      setUnreadNotificationCount(0);
+    } catch (error) {
+      console.error('Error marking all as read:', error);
+    }
+  };
+
+  // Handle notification click - navigate to relevant screen
+  const handleNotificationClick = async (notification) => {
+    // Mark as read
+    if (!notification.read) {
+      await markNotificationAsRead(notification._id);
+    }
+    
+    // Navigate based on notification type
+    if (notification.type === 'NEW_DONATION' && notification.data?.campaignId) {
+      // Campaign creator received a donation - show campaign details
+      setShowNotificationsPanel(false);
+      // Find and show the campaign
+      const campaign = userCampaigns.find(c => (c._id || c.id) === notification.data.campaignId);
+      if (campaign) {
+        setSelectedCampaign(campaign);
+        setShowCampaignModal(true);
+      }
+    } else if (notification.type === 'NEW_CAMPAIGN' && notification.data?.campaignId) {
+      // Donor notified of new campaign - show explore with that campaign
+      setShowNotificationsPanel(false);
+      // Fetch and show the campaign
+      try {
+        const campaign = await ApiService.getCampaignById(notification.data.campaignId);
+        if (campaign) {
+          setSelectedCampaign(campaign);
+          setShowCampaignModal(true);
+        }
+      } catch (error) {
+        console.error('Error fetching campaign:', error);
+      }
+    }
+  };
+
+  // Fetch notifications on mount and periodically
+  useEffect(() => {
+    fetchNotifications();
+    fetchUnreadCount();
+    
+    // Poll for new notifications every 30 seconds
+    const interval = setInterval(() => {
+      fetchUnreadCount();
+    }, 30000);
+    
+    return () => clearInterval(interval);
+  }, [userProfile]);
 
   // ===================== ACCOUNTABILITY / SPENDINGS FUNCTIONS =====================
   
@@ -1236,16 +1375,21 @@ const UserInterface = ({ navigation }) => {
     // Record donation to notify admin and campaign creator
     (async () => {
       try {
-        await ApiService.recordDonation({
+        console.log('📤 Recording donation for notifications:', { campaignId, amount: amt });
+        const result = await ApiService.recordDonation({
           campaignId: campaignId,
           amount: amt,
           message: '', // Could add donation message field later
           transactionHash: blockchainTxHash || '',
           isAnonymous: false // Could add anonymous option later
         });
-        console.log('✅ Donation recorded for notifications');
+        console.log('✅ Donation recorded successfully:', result);
+        
+        // Show toast notification for successful donation
+        showToast(`Donation of ${amt} ETH successful! 🎉`, 'success');
       } catch (e) {
-        console.warn('Failed to record donation for notifications:', e);
+        console.error('❌ Failed to record donation for notifications:', e);
+        console.error('Error details:', e.response?.data || e.message);
       }
     })();
 
@@ -2250,6 +2394,33 @@ const UserInterface = ({ navigation }) => {
                   </LinearGradient>
                 </TouchableOpacity>
               )}
+
+              {/* Notification Bell - For Donors and Campaign Creators */}
+              {(userRole === 'donor' || userRole === 'campaign_creator') && (
+                <TouchableOpacity
+                  style={styles.headerIconButton}
+                  onPress={() => {
+                    setShowNotificationsPanel(true);
+                    fetchNotifications();
+                  }}
+                >
+                  <LinearGradient
+                    colors={['#8b5cf6', '#7c3aed']}
+                    style={styles.headerIconGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                  >
+                    <Ionicons name="notifications" size={22} color="#fff" />
+                  </LinearGradient>
+                  {unreadNotificationCount > 0 && (
+                    <View style={styles.notificationBadge}>
+                      <Text style={styles.notificationBadgeText}>
+                        {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                      </Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+              )}
               
               <TouchableOpacity
                 style={[styles.headerIconButton, profileFocused && styles.headerIconButtonFocused]}
@@ -2871,6 +3042,139 @@ const UserInterface = ({ navigation }) => {
         </View>
       )}
       </ScrollView>
+
+      {/* Notifications Panel Modal */}
+      {showNotificationsPanel && (
+        <View style={styles.modalBackdrop}>
+          <Animatable.View 
+            animation="slideInRight" 
+            duration={300} 
+            style={styles.notificationsPanelContainer}
+          >
+            <LinearGradient
+              colors={['#8b5cf6', '#7c3aed']}
+              style={styles.notificationsPanelHeader}
+            >
+              <View style={styles.notificationsPanelTitleRow}>
+                <Ionicons name="notifications" size={24} color="#fff" />
+                <Text style={styles.notificationsPanelTitle}>Notifications</Text>
+                {unreadNotificationCount > 0 && (
+                  <View style={styles.notificationCountBadge}>
+                    <Text style={styles.notificationCountText}>{unreadNotificationCount}</Text>
+                  </View>
+                )}
+              </View>
+              <TouchableOpacity 
+                onPress={() => setShowNotificationsPanel(false)}
+                style={styles.closeNotificationsBtn}
+              >
+                <Ionicons name="close" size={24} color="#fff" />
+              </TouchableOpacity>
+            </LinearGradient>
+            
+            {/* Action buttons */}
+            {notifications.length > 0 && unreadNotificationCount > 0 && (
+              <TouchableOpacity 
+                style={styles.markAllReadBtn}
+                onPress={markAllNotificationsAsRead}
+              >
+                <Ionicons name="checkmark-done" size={18} color="#8b5cf6" />
+                <Text style={styles.markAllReadText}>Mark all as read</Text>
+              </TouchableOpacity>
+            )}
+            
+            <ScrollView style={styles.notificationsList}>
+              {notificationsLoading ? (
+                <View style={styles.notificationsLoadingContainer}>
+                  <Animatable.View animation="pulse" iterationCount="infinite">
+                    <Ionicons name="notifications-outline" size={48} color="#8b5cf6" />
+                  </Animatable.View>
+                  <Text style={styles.notificationsLoadingText}>Loading notifications...</Text>
+                </View>
+              ) : notifications.length === 0 ? (
+                <View style={styles.noNotificationsContainer}>
+                  <Ionicons name="notifications-off-outline" size={64} color="#d1d5db" />
+                  <Text style={styles.noNotificationsTitle}>No notifications yet</Text>
+                  <Text style={styles.noNotificationsText}>
+                    {userRole === 'campaign_creator' 
+                      ? 'When donors contribute to your campaigns, you\'ll see notifications here!'
+                      : 'When new campaigns are launched, you\'ll be notified here!'}
+                  </Text>
+                </View>
+              ) : (
+                notifications.map((notification, index) => (
+                  <TouchableOpacity 
+                    key={notification._id || index}
+                    style={[
+                      styles.notificationItem,
+                      !notification.read && styles.notificationItemUnread
+                    ]}
+                    onPress={() => handleNotificationClick(notification)}
+                  >
+                    <View style={[
+                      styles.notificationIcon,
+                      notification.type === 'NEW_DONATION' && { backgroundColor: 'rgba(16, 185, 129, 0.1)' },
+                      notification.type === 'NEW_CAMPAIGN' && { backgroundColor: 'rgba(59, 130, 246, 0.1)' }
+                    ]}>
+                      <Text style={styles.notificationIconEmoji}>
+                        {notification.icon || (notification.type === 'NEW_DONATION' ? '💰' : '🚀')}
+                      </Text>
+                    </View>
+                    <View style={styles.notificationContent}>
+                      <Text style={styles.notificationTitle}>{notification.title}</Text>
+                      <Text style={styles.notificationMessage} numberOfLines={2}>
+                        {notification.message}
+                      </Text>
+                      <Text style={styles.notificationTime}>
+                        {new Date(notification.createdAt).toLocaleDateString()} at{' '}
+                        {new Date(notification.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </Text>
+                    </View>
+                    {!notification.read && (
+                      <View style={styles.notificationUnreadDot} />
+                    )}
+                  </TouchableOpacity>
+                ))
+              )}
+            </ScrollView>
+          </Animatable.View>
+        </View>
+      )}
+
+      {/* Toast Notification */}
+      {toastVisible && (
+        <Animated.View 
+          style={[
+            styles.toastContainer,
+            {
+              opacity: toastAnimation,
+              transform: [{
+                translateY: toastAnimation.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-20, 0],
+                }),
+              }],
+            },
+            toastType === 'success' && styles.toastSuccess,
+            toastType === 'error' && styles.toastError,
+            toastType === 'warning' && styles.toastWarning,
+            toastType === 'info' && styles.toastInfo,
+          ]}
+        >
+          <View style={styles.toastContent}>
+            <Ionicons 
+              name={
+                toastType === 'success' ? 'checkmark-circle' :
+                toastType === 'error' ? 'close-circle' :
+                toastType === 'warning' ? 'warning' : 'information-circle'
+              } 
+              size={24} 
+              color="#fff" 
+            />
+            <Text style={styles.toastText}>{toastMessage}</Text>
+          </View>
+        </Animated.View>
+      )}
     </SafeAreaView>
     </View>
   );
@@ -5371,6 +5675,209 @@ const extraStyles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: '#fff',
+  },
+  // ===================== NOTIFICATION STYLES =====================
+  notificationBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#ef4444',
+    borderRadius: 10,
+    minWidth: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  notificationBadgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  notificationsPanelContainer: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: Math.min(400, width * 0.9),
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: -4, height: 0 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  notificationsPanelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 20,
+    paddingTop: Platform.OS === 'ios' ? 50 : 20,
+  },
+  notificationsPanelTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  notificationsPanelTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+    marginLeft: 10,
+  },
+  notificationCountBadge: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginLeft: 8,
+  },
+  notificationCountText: {
+    color: '#8b5cf6',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  closeNotificationsBtn: {
+    padding: 8,
+  },
+  markAllReadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+    backgroundColor: '#faf5ff',
+  },
+  markAllReadText: {
+    color: '#8b5cf6',
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  notificationsList: {
+    flex: 1,
+  },
+  notificationsLoadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 100,
+  },
+  notificationsLoadingText: {
+    marginTop: 16,
+    fontSize: 14,
+    color: '#6b7280',
+  },
+  noNotificationsContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 80,
+    paddingHorizontal: 40,
+  },
+  noNotificationsTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#374151',
+    marginTop: 16,
+  },
+  noNotificationsText: {
+    fontSize: 14,
+    color: '#6b7280',
+    textAlign: 'center',
+    marginTop: 8,
+    lineHeight: 20,
+  },
+  notificationItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f3f4f6',
+    backgroundColor: '#fff',
+  },
+  notificationItemUnread: {
+    backgroundColor: '#faf5ff',
+  },
+  notificationIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(139, 92, 246, 0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  notificationIconEmoji: {
+    fontSize: 22,
+  },
+  notificationContent: {
+    flex: 1,
+  },
+  notificationTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  notificationMessage: {
+    fontSize: 14,
+    color: '#6b7280',
+    lineHeight: 20,
+  },
+  notificationTime: {
+    fontSize: 12,
+    color: '#9ca3af',
+    marginTop: 6,
+  },
+  notificationUnreadDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#8b5cf6',
+    marginLeft: 8,
+    marginTop: 6,
+  },
+  // ===================== TOAST NOTIFICATION STYLES =====================
+  toastContainer: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 50 : 30,
+    right: 20,
+    maxWidth: 350,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 8,
+    zIndex: 9999,
+  },
+  toastContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  toastText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 10,
+    flex: 1,
+  },
+  toastSuccess: {
+    backgroundColor: '#10b981',
+  },
+  toastError: {
+    backgroundColor: '#ef4444',
+  },
+  toastWarning: {
+    backgroundColor: '#f59e0b',
+  },
+  toastInfo: {
+    backgroundColor: '#3b82f6',
   },
 });
 

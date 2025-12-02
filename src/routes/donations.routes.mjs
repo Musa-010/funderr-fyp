@@ -69,12 +69,18 @@ router.post('/', authenticate, async (req, res) => {
       return res.status(404).json({ message: 'Campaign not found' });
     }
 
+    console.log('📝 Recording donation:', { campaignId, amount, userId: req.user._id, userName: req.user.name || req.user.email });
+    console.log('📝 Campaign creator:', campaign.creatorId);
+
+    // Get donor name with fallback
+    const donorDisplayName = req.user.name || req.user.email?.split('@')[0] || 'A donor';
+
     // Create donation record
     const donation = new Donation({
       campaignId: campaign._id,
       campaignTitle: campaign.title,
       donorId: req.user._id,
-      donorName: isAnonymous ? 'Anonymous' : req.user.name,
+      donorName: isAnonymous ? 'Anonymous' : donorDisplayName,
       donorEmail: req.user.email,
       donorWallet: req.user.walletAddress,
       amount: parseFloat(amount),
@@ -97,18 +103,24 @@ router.post('/', authenticate, async (req, res) => {
     await campaign.save();
 
     // Notify the campaign creator
-    await Notification.createNotification({
-      userId: campaign.creatorId,
-      type: 'NEW_DONATION',
-      title: 'New Donation Received! 🎉',
-      message: `${isAnonymous ? 'An anonymous donor' : req.user.name} donated ${amount} ETH to your campaign "${campaign.title}"`,
-      icon: '💰',
-      data: {
-        campaignId: campaign._id,
-        donationAmount: parseFloat(amount),
-        donorName: isAnonymous ? 'Anonymous' : req.user.name
-      }
-    });
+    console.log('🔔 Creating notification for campaign creator:', campaign.creatorId);
+    try {
+      const creatorNotification = await Notification.createNotification({
+        userId: campaign.creatorId,
+        type: 'NEW_DONATION',
+        title: 'New Donation Received! 🎉',
+        message: `${isAnonymous ? 'An anonymous donor' : donorDisplayName} donated ${amount} ETH to your campaign "${campaign.title}"`,
+        icon: '💰',
+        data: {
+          campaignId: campaign._id,
+          donationAmount: parseFloat(amount),
+          donorName: isAnonymous ? 'Anonymous' : donorDisplayName
+        }
+      });
+      console.log('✅ Creator notification created:', creatorNotification._id);
+    } catch (notifyError) {
+      console.error('❌ Failed to create creator notification:', notifyError);
+    }
 
     // Notify all admins
     const admins = await User.find({ role: 'admin' });
@@ -117,12 +129,12 @@ router.post('/', authenticate, async (req, res) => {
         userId: admin._id,
         type: 'ADMIN_NEW_DONATION',
         title: 'New Donation Alert 💰',
-        message: `${isAnonymous ? 'Anonymous' : req.user.name} donated ${amount} ETH to "${campaign.title}"`,
+        message: `${isAnonymous ? 'Anonymous' : donorDisplayName} donated ${amount} ETH to "${campaign.title}"`,
         icon: '💰',
         data: {
           campaignId: campaign._id,
           donationAmount: parseFloat(amount),
-          donorName: isAnonymous ? 'Anonymous' : req.user.name
+          donorName: isAnonymous ? 'Anonymous' : donorDisplayName
         }
       });
     }

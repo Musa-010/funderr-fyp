@@ -488,4 +488,74 @@ export class ApiService {
       throw error;
     }
   }
+
+  // ===================== NOTIFICATION METHODS =====================
+
+  // Get all notifications for current user
+  static async getNotifications(page = 1, limit = 20, unreadOnly = false) {
+    try {
+      const response = await api.get('/notifications', {
+        params: { page, limit, unreadOnly: unreadOnly.toString() }
+      });
+      return response.data;
+    } catch (error) {
+      console.error('Get notifications error:', error);
+      throw error;
+    }
+  }
+
+  // Get unread notification count
+  static async getUnreadNotificationCount() {
+    try {
+      const response = await api.get('/notifications/unread-count');
+      return response.data;
+    } catch (error) {
+      console.error('Get unread count error:', error);
+      throw error;
+    }
+  }
+
+  // Mark a notification as read
+  static async markNotificationAsRead(notificationId) {
+    try {
+      const response = await api.put(`/notifications/${notificationId}/read`);
+      return response.data;
+    } catch (error) {
+      console.error('Mark notification as read error:', error);
+      throw error;
+    }
+  }
+
+  // Mark all notifications as read
+  static async markAllNotificationsAsRead() {
+    try {
+      const response = await api.put('/notifications/read-all');
+      return response.data;
+    } catch (error) {
+      console.error('Mark all as read error:', error);
+      throw error;
+    }
+  }
+
+  // Delete a notification
+  static async deleteNotification(notificationId) {
+    try {
+      const response = await api.delete(`/notifications/${notificationId}`);
+      return response.data;
+    } catch (error) {
+      console.error('Delete notification error:', error);
+      throw error;
+    }
+  }
+
+  // Delete all notifications
+  static async deleteAllNotifications() {
+    try {
+      const response = await api.delete('/notifications');
+      return response.data;
+    } catch (error) {
+      console.error('Delete all notifications error:', error);
+      throw error;
+    }
+  }
 }
